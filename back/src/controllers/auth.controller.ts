@@ -2,11 +2,7 @@ import { Request, Response } from 'express';
 import * as authService from '../services/auth.service';
 import { AppError } from '../utils/appError';
 import { asyncHandler } from '../utils/asyncHandler';
-import {
-  LoginInput,
-  RegisterInput,
-  TelegramAuthInput,
-} from '../validators/auth.validator';
+import { LoginInput, RegisterInput } from '../validators/auth.validator';
 
 export const register = asyncHandler(async (req: Request, res: Response): Promise<void> => {
   const result = await authService.registerUser(req.body as RegisterInput);
@@ -24,16 +20,6 @@ export const login = asyncHandler(async (req: Request, res: Response): Promise<v
   res.status(200).json({
     success: true,
     message: 'Login successful',
-    data: result,
-  });
-});
-
-export const telegram = asyncHandler(async (req: Request, res: Response): Promise<void> => {
-  const result = await authService.loginWithTelegram(req.body as TelegramAuthInput);
-
-  res.status(200).json({
-    success: true,
-    message: 'Telegram login successful',
     data: result,
   });
 });

@@ -7,6 +7,7 @@ import masterRoutes from './master.routes';
 import offerRoutes from './offer.routes';
 import orderRoutes from './order.routes';
 import reviewRoutes from './review.routes';
+import telegramRoutes from './telegram.routes';
 
 const router = Router();
 
@@ -18,5 +19,6 @@ router.use('/orders', orderRoutes);
 router.use('/offers', offerRoutes);
 router.use('/reviews', reviewRoutes);
 router.use('/admin', adminRoutes);
+router.use('/telegram', telegramRoutes);
 
 export default router;
