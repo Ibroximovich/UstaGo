@@ -1,0 +1,22 @@
+import { Router } from 'express';
+import adminRoutes from './admin.routes';
+import authRoutes from './auth.routes';
+import categoryRoutes from './category.routes';
+import healthRoutes from './health.routes';
+import masterRoutes from './master.routes';
+import offerRoutes from './offer.routes';
+import orderRoutes from './order.routes';
+import reviewRoutes from './review.routes';
+
+const router = Router();
+
+router.use('/health', healthRoutes);
+router.use('/auth', authRoutes);
+router.use('/categories', categoryRoutes);
+router.use('/masters', masterRoutes);
+router.use('/orders', orderRoutes);
+router.use('/offers', offerRoutes);
+router.use('/reviews', reviewRoutes);
+router.use('/admin', adminRoutes);
+
+export default router;

@@ -1,0 +1,329 @@
+export type UserRole = 'CLIENT' | 'MASTER' | 'ADMIN';
+export type VerificationStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'BLOCKED';
+export type PreferredTime = 'NOW' | 'TODAY' | 'TOMORROW';
+export type OrderStatus = 'OPEN' | 'MATCHED' | 'COMPLETED' | 'EXPIRED' | 'CANCELLED';
+export type OfferStatus = 'PENDING' | 'ACCEPTED' | 'REJECTED';
+
+export interface Category {
+  id: string;
+  name: string;
+  slug: string;
+  icon: string | null;
+  isActive?: boolean;
+}
+
+export interface MasterProfile {
+  id: string;
+  userId: string;
+  bio: string | null;
+  experienceYears: number;
+  districts: string[];
+  portfolioImages: string[];
+  isAvailable: boolean;
+  verificationStatus: VerificationStatus;
+  ratingAvg: number;
+  ratingCount: number;
+  categories: Category[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface User {
+  id: string;
+  fullName: string;
+  phone: string;
+  role: UserRole;
+  telegramId: string | null;
+  isActive: boolean;
+  masterProfile: MasterProfile | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ApiSuccessResponse<T> {
+  success: true;
+  message?: string;
+  data: T;
+}
+
+export interface ApiErrorDetail {
+  path: string;
+  message: string;
+}
+
+export interface ApiErrorResponse {
+  success: false;
+  error: {
+    code: string;
+    message: string;
+    details?: ApiErrorDetail[] | unknown;
+  };
+}
+
+export interface AuthPayload {
+  accessToken: string;
+  user: User;
+}
+
+export interface RegisterRequest {
+  fullName: string;
+  phone: string;
+  password: string;
+  role: 'CLIENT' | 'MASTER';
+}
+
+export interface LoginRequest {
+  phone: string;
+  password: string;
+}
+
+export interface PaginationMeta {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+}
+
+export interface PaginatedResult<T> {
+  items: T[];
+  pagination: PaginationMeta;
+}
+
+export interface PublicUserSummary {
+  id: string;
+  fullName: string;
+}
+
+export interface PublicMaster {
+  id: string;
+  bio: string | null;
+  experienceYears: number;
+  districts: string[];
+  portfolioImages: string[];
+  isAvailable: boolean;
+  verificationStatus: VerificationStatus;
+  ratingAvg: number;
+  ratingCount: number;
+  createdAt: string;
+  updatedAt: string;
+  user: PublicUserSummary;
+  categories: Category[];
+}
+
+export interface ReviewItem {
+  id: string;
+  orderId?: string;
+  rating: number;
+  comment: string | null;
+  createdAt: string;
+  client: PublicUserSummary;
+  order?: {
+    id: string;
+    title: string;
+    category: Pick<Category, 'id' | 'name' | 'slug'>;
+  };
+}
+
+export interface PublicMasterDetail extends PublicMaster {
+  reviews: ReviewItem[];
+}
+
+export interface MasterReviewsResponse {
+  master: {
+    id: string;
+    ratingAvg: number;
+    ratingCount: number;
+  };
+  items: ReviewItem[];
+  pagination: PaginationMeta;
+}
+
+export interface ListMastersParams {
+  categoryId?: string;
+  categorySlug?: string;
+  district?: string;
+  isAvailable?: boolean;
+  minRating?: number;
+  search?: string;
+  page?: number;
+  limit?: number;
+}
+
+export interface MasterSummary {
+  id: string;
+  bio: string | null;
+  experienceYears: number;
+  districts: string[];
+  isAvailable: boolean;
+  ratingAvg: number;
+  ratingCount: number;
+  user: PublicUserSummary;
+}
+
+export interface OfferSummary {
+  id: string;
+  orderId?: string;
+  masterId?: string;
+  proposedPrice: number;
+  estimatedArrival: string;
+  comment?: string | null;
+  status: OfferStatus;
+  createdAt: string;
+  master?: MasterSummary;
+}
+
+export interface OrderClientSummary {
+  id: string;
+  fullName: string;
+  phone?: string;
+}
+
+export interface OrderItem {
+  id: string;
+  clientId?: string;
+  categoryId?: string;
+  title: string;
+  description?: string;
+  images?: string[];
+  district: string;
+  locationLat?: number | null;
+  locationLng?: number | null;
+  preferredTime: PreferredTime;
+  status: OrderStatus;
+  maxOffers: number;
+  offersCount: number;
+  selectedOfferId?: string | null;
+  expiresAt: string;
+  createdAt: string;
+  updatedAt?: string;
+  category: Pick<Category, 'id' | 'name' | 'slug' | 'icon'>;
+  client?: OrderClientSummary;
+  selectedOffer?: OfferSummary | null;
+  offers?: OfferSummary[];
+  myOffer?: OfferSummary | null;
+}
+
+export interface MyOfferItem {
+  id: string;
+  orderId: string;
+  proposedPrice: number;
+  estimatedArrival: string;
+  comment: string | null;
+  status: OfferStatus;
+  createdAt: string;
+  order: {
+    id: string;
+    title: string;
+    district: string;
+    preferredTime: PreferredTime;
+    status: OrderStatus;
+    expiresAt: string;
+    selectedOfferId: string | null;
+    category: Pick<Category, 'id' | 'name' | 'slug' | 'icon'>;
+    client: OrderClientSummary;
+  };
+}
+
+export interface CreateOrderRequest {
+  categoryId: string;
+  title: string;
+  description: string;
+  images?: string[];
+  district: string;
+  locationLat?: number;
+  locationLng?: number;
+  preferredTime: PreferredTime;
+  expiresInHours?: number;
+}
+
+export interface CreateOfferRequest {
+  proposedPrice: number;
+  estimatedArrival: string;
+  comment?: string;
+}
+
+export interface UpdateMasterProfileRequest {
+  bio?: string | null;
+  experienceYears?: number;
+  districts?: string[];
+  portfolioImages?: string[];
+  categoryIds?: string[];
+}
+
+export interface CreateReviewRequest {
+  orderId: string;
+  rating: number;
+  comment?: string;
+}
+
+export interface OwnMasterProfile extends MasterProfile {
+  user: {
+    id: string;
+    fullName: string;
+    phone: string;
+    role: UserRole;
+    telegramId: string | null;
+    isActive: boolean;
+  };
+}
+
+export interface CreateCategoryRequest {
+  name: string;
+  slug: string;
+  icon?: string | null;
+}
+
+export interface AdminStats {
+  usersCount: number;
+  mastersByStatus: Record<VerificationStatus, number>;
+  ordersByStatus: Record<OrderStatus, number>;
+  reviewsCount: number;
+}
+
+export interface AdminMasterItem extends OwnMasterProfile {
+  offersCount: number;
+  reviewsCount: number;
+}
+
+export interface AdminOrderItem {
+  id: string;
+  title: string;
+  district: string;
+  preferredTime: PreferredTime;
+  status: OrderStatus;
+  maxOffers: number;
+  offersCount: number;
+  selectedOfferId: string | null;
+  expiresAt: string;
+  createdAt: string;
+  updatedAt: string;
+  category: Pick<Category, 'id' | 'name' | 'slug'>;
+  client: {
+    id: string;
+    fullName: string;
+    phone: string;
+    isActive: boolean;
+  };
+  selectedOffer: {
+    id: string;
+    proposedPrice: number;
+    status: OfferStatus;
+    master: {
+      id: string;
+      user: {
+        id: string;
+        fullName: string;
+        phone: string;
+      };
+    };
+  } | null;
+}
+
+export interface AdminUserStatusResponse {
+  id: string;
+  fullName: string;
+  phone: string;
+  role: UserRole;
+  isActive: boolean;
+  updatedAt: string;
+}

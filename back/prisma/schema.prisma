@@ -1,0 +1,187 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==================== ENUMS ====================
+
+enum UserRole {
+  CLIENT
+  MASTER
+  ADMIN
+}
+
+enum VerificationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  BLOCKED
+}
+
+enum PreferredTime {
+  NOW
+  TODAY
+  TOMORROW
+}
+
+enum OrderStatus {
+  OPEN
+  MATCHED
+  COMPLETED
+  EXPIRED
+  CANCELLED
+}
+
+enum OfferStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+}
+
+// ==================== MODELS ====================
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  fullName     String   @map("full_name") @db.VarChar(120)
+  phone        String   @unique @db.VarChar(20)
+  passwordHash String   @map("password_hash")
+  role         UserRole @default(CLIENT)
+  telegramId   String?  @unique @map("telegram_id") @db.VarChar(64)
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  masterProfile MasterProfile?
+  orders        Order[]        @relation("ClientOrders")
+  reviews       Review[]       @relation("ClientReviews")
+
+  @@index([role])
+  @@index([isActive])
+  @@map("users")
+}
+
+model Category {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String   @db.VarChar(100)
+  slug      String   @unique @db.VarChar(100)
+  icon      String?  @db.VarChar(255)
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  masters MasterCategory[]
+  orders  Order[]
+
+  @@index([isActive])
+  @@map("categories")
+}
+
+model MasterProfile {
+  id                 String             @id @default(uuid()) @db.Uuid
+  userId             String             @unique @map("user_id") @db.Uuid
+  bio                String?            @db.Text
+  experienceYears    Int                @default(0) @map("experience_years")
+  districts          String[]           @default([])
+  portfolioImages    String[]           @default([]) @map("portfolio_images")
+  isAvailable        Boolean            @default(true) @map("is_available")
+  verificationStatus VerificationStatus @default(PENDING) @map("verification_status")
+  ratingAvg          Decimal            @default(0) @map("rating_avg") @db.Decimal(3, 2)
+  ratingCount        Int                @default(0) @map("rating_count")
+  createdAt          DateTime           @default(now()) @map("created_at")
+  updatedAt          DateTime           @updatedAt @map("updated_at")
+
+  user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  categories MasterCategory[]
+  offers     Offer[]
+  reviews    Review[]         @relation("MasterReviews")
+
+  @@index([verificationStatus, isAvailable])
+  @@index([ratingAvg])
+  @@map("master_profiles")
+}
+
+model MasterCategory {
+  masterProfileId String @map("master_profile_id") @db.Uuid
+  categoryId      String @map("category_id") @db.Uuid
+
+  masterProfile MasterProfile @relation(fields: [masterProfileId], references: [id], onDelete: Cascade)
+  category      Category      @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@id([masterProfileId, categoryId])
+  @@index([categoryId])
+  @@map("master_categories")
+}
+
+model Order {
+  id              String        @id @default(uuid()) @db.Uuid
+  clientId        String        @map("client_id") @db.Uuid
+  categoryId      String        @map("category_id") @db.Uuid
+  title           String        @db.VarChar(180)
+  description     String        @db.Text
+  images          String[]      @default([])
+  district        String        @db.VarChar(100)
+  locationLat     Float?        @map("location_lat")
+  locationLng     Float?        @map("location_lng")
+  preferredTime   PreferredTime @default(TODAY) @map("preferred_time")
+  status          OrderStatus   @default(OPEN)
+  maxOffers       Int           @default(5) @map("max_offers")
+  selectedOfferId String?       @unique @map("selected_offer_id") @db.Uuid
+  expiresAt       DateTime      @map("expires_at")
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+
+  client        User     @relation("ClientOrders", fields: [clientId], references: [id], onDelete: Restrict)
+  category      Category @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  offers        Offer[]  @relation("OrderOffers")
+  selectedOffer Offer?   @relation("SelectedOffer", fields: [selectedOfferId], references: [id], onDelete: SetNull)
+  review        Review?
+
+  @@index([clientId])
+  @@index([categoryId, status])
+  @@index([district, status])
+  @@index([status, expiresAt])
+  @@index([createdAt])
+  @@map("orders")
+}
+
+model Offer {
+  id               String      @id @default(uuid()) @db.Uuid
+  orderId          String      @map("order_id") @db.Uuid
+  masterId         String      @map("master_id") @db.Uuid
+  proposedPrice    Decimal     @map("proposed_price") @db.Decimal(12, 2)
+  estimatedArrival String      @map("estimated_arrival") @db.VarChar(120)
+  comment          String?     @db.Text
+  status           OfferStatus @default(PENDING)
+  createdAt        DateTime    @default(now()) @map("created_at")
+
+  order            Order         @relation("OrderOffers", fields: [orderId], references: [id], onDelete: Cascade)
+  master           MasterProfile @relation(fields: [masterId], references: [id], onDelete: Cascade)
+  selectedForOrder Order?        @relation("SelectedOffer")
+
+  @@unique([orderId, masterId])
+  @@index([orderId, status])
+  @@index([masterId])
+  @@map("offers")
+}
+
+model Review {
+  id        String   @id @default(uuid()) @db.Uuid
+  orderId   String   @unique @map("order_id") @db.Uuid
+  clientId  String   @map("client_id") @db.Uuid
+  masterId  String   @map("master_id") @db.Uuid
+  rating    Int
+  comment   String?  @db.Text
+  createdAt DateTime @default(now()) @map("created_at")
+
+  order  Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  client User          @relation("ClientReviews", fields: [clientId], references: [id], onDelete: Cascade)
+  master MasterProfile @relation("MasterReviews", fields: [masterId], references: [id], onDelete: Cascade)
+
+  @@index([masterId])
+  @@index([clientId])
+  @@map("reviews")
+}
