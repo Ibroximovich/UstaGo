@@ -32,5 +32,11 @@ export const loginSchema = z.object({
     .min(1, 'Password is required'),
 });
 
+export const telegramAuthSchema = z.object({
+  initData: z.string().trim().min(1).max(8192),
+  role: z.enum(['CLIENT', 'MASTER']).optional(),
+});
+
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
+export type TelegramAuthInput = z.infer<typeof telegramAuthSchema>;

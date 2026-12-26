@@ -1,9 +1,16 @@
+import { randomBytes } from 'node:crypto';
 import { Prisma, UserRole, VerificationStatus } from '@prisma/client';
 import { prisma } from '../config/prisma';
+import { env } from '../config/env';
 import { AppError } from '../utils/appError';
 import { signAccessToken } from '../utils/jwt';
 import { hashPassword, verifyPassword } from '../utils/password';
-import { LoginInput, RegisterInput } from '../validators/auth.validator';
+import { verifyTelegramInitData } from '../utils/telegram';
+import {
+  LoginInput,
+  RegisterInput,
+  TelegramAuthInput,
+} from '../validators/auth.validator';
 
 const userPublicSelect = {
   id: true,
@@ -143,6 +150,77 @@ export async function loginUser(input: LoginInput) {
   return {
     accessToken,
     user: serializeUser(publicUser),
+  };
+}
+
+export async function loginWithTelegram(input: TelegramAuthInput) {
+  if (!env.TELEGRAM_BOT_TOKEN) {
+    throw AppError.serviceUnavailable(
+      'Telegram authentication is not configured',
+      'TELEGRAM_AUTH_UNAVAILABLE',
+    );
+  }
+
+  const telegramUser = verifyTelegramInitData(input.initData, env.TELEGRAM_BOT_TOKEN);
+  const existingUser = await prisma.user.findUnique({
+    where: { telegramId: telegramUser.id },
+    select: userPublicSelect,
+  });
+
+  if (existingUser) {
+    if (!existingUser.isActive) {
+      throw AppError.forbidden('Your account has been deactivated', 'ACCOUNT_DISABLED');
+    }
+
+    return {
+      accessToken: signAccessToken({
+        sub: existingUser.id,
+        role: existingUser.role,
+        phone: existingUser.phone,
+      }),
+      user: serializeUser(existingUser),
+    };
+  }
+
+  const role = input.role === 'MASTER' ? UserRole.MASTER : UserRole.CLIENT;
+  const passwordHash = await hashPassword(randomBytes(32).toString('hex'));
+  const user = await prisma.user.upsert({
+    where: { telegramId: telegramUser.id },
+    update: {},
+    create: {
+      telegramId: telegramUser.id,
+      fullName: [telegramUser.firstName, telegramUser.lastName]
+        .filter(Boolean)
+        .join(' ')
+        .slice(0, 120),
+      phone: `tg:${telegramUser.id}`,
+      passwordHash,
+      role,
+      ...(role === UserRole.MASTER
+        ? {
+            masterProfile: {
+              create: {
+                verificationStatus: VerificationStatus.PENDING,
+                isAvailable: true,
+              },
+            },
+          }
+        : {}),
+    },
+    select: userPublicSelect,
+  });
+
+  if (!user.isActive) {
+    throw AppError.forbidden('Your account has been deactivated', 'ACCOUNT_DISABLED');
+  }
+
+  return {
+    accessToken: signAccessToken({
+      sub: user.id,
+      role: user.role,
+      phone: user.phone,
+    }),
+    user: serializeUser(user),
   };
 }
 
