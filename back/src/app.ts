@@ -1,3 +1,4 @@
+import path from 'path';
 import cors from 'cors';
 import express, { Application } from 'express';
 import helmet from 'helmet';
@@ -10,7 +11,12 @@ export function createApp(): Application {
   const app = express();
 
   app.disable('x-powered-by');
-  app.use(helmet());
+  app.use(
+    helmet({
+      // Allow frontend on another origin/subdomain to render uploaded images
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
+    }),
+  );
   app.use(
     cors({
       origin: env.corsOrigins.includes('*') ? true : env.corsOrigins,
@@ -24,6 +30,9 @@ export function createApp(): Application {
 
   app.use(express.json({ limit: '2mb' }));
   app.use(express.urlencoded({ extended: true, limit: '2mb' }));
+
+  // Serve locally stored uploaded images publicly
+  app.use('/uploads', express.static(path.resolve(env.UPLOAD_DIR)));
 
   app.use(env.API_PREFIX, apiRoutes);
 

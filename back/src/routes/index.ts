@@ -8,11 +8,15 @@ import offerRoutes from './offer.routes';
 import orderRoutes from './order.routes';
 import reviewRoutes from './review.routes';
 import telegramRoutes from './telegram.routes';
+import uploadRoutes from './upload.routes';
+import userRoutes from './user.routes';
 
 const router = Router();
 
 router.use('/health', healthRoutes);
 router.use('/auth', authRoutes);
+router.use('/users', userRoutes);
+router.use('/uploads', uploadRoutes);
 router.use('/categories', categoryRoutes);
 router.use('/masters', masterRoutes);
 router.use('/orders', orderRoutes);

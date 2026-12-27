@@ -1,7 +1,6 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
-  ImagePlus,
   MapPin,
   Plus,
   Save,
@@ -9,6 +8,12 @@ import {
   X,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import {
+  AvatarFilePicker,
+  createSelectedImageFile,
+  PortfolioFilePicker,
+  type SelectedImageFile,
+} from '@/components/masters/ImageFilePicker';
 import {
   Badge,
   Button,
@@ -19,6 +24,7 @@ import {
   Textarea,
   VerificationStatusBadge,
 } from '@/components/ui';
+import { resolveMediaUrl } from '@/config/env';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { ApiError } from '@/services/api';
@@ -27,8 +33,11 @@ import {
   getMyMasterProfile,
   updateMyMasterProfile,
 } from '@/services/masters.service';
+import { uploadImagesFormData, validateImageFile } from '@/services/upload.service';
 import { cn } from '@/utils/cn';
 import type { Category, OwnMasterProfile } from '@/types';
+
+const MAX_PORTFOLIO_FILES = 20;
 
 export function MasterProfileEditPage() {
   const { refreshMe } = useAuth();
@@ -45,8 +54,26 @@ export function MasterProfileEditPage() {
   const [selectedCategoryIds, setSelectedCategoryIds] = useState<string[]>([]);
   const [districts, setDistricts] = useState<string[]>([]);
   const [districtDraft, setDistrictDraft] = useState('');
+
+  // Existing & newly selected avatar
+  const [existingAvatarUrl, setExistingAvatarUrl] = useState<string | null>(null);
+  const [avatarFile, setAvatarFile] = useState<SelectedImageFile | null>(null);
+  const [removeAvatar, setRemoveAvatar] = useState(false);
+
+  // Existing & newly selected portfolio images
   const [portfolioImages, setPortfolioImages] = useState<string[]>([]);
-  const [imageDraft, setImageDraft] = useState('');
+  const [newPortfolioFiles, setNewPortfolioFiles] = useState<SelectedImageFile[]>([]);
+
+  const portfolioRef = useRef<SelectedImageFile[]>([]);
+  portfolioRef.current = newPortfolioFiles;
+
+  useEffect(() => {
+    return () => {
+      for (const item of portfolioRef.current) {
+        URL.revokeObjectURL(item.previewUrl);
+      }
+    };
+  }, []);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -59,7 +86,11 @@ export function MasterProfileEditPage() {
       setExperienceYears(String(p.experienceYears));
       setSelectedCategoryIds(p.categories.map((c) => c.id));
       setDistricts(p.districts);
+      setExistingAvatarUrl(p.user.avatarUrl ?? null);
+      setAvatarFile(null);
+      setRemoveAvatar(false);
       setPortfolioImages(p.portfolioImages);
+      setNewPortfolioFiles([]);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Profilni yuklab bo‘lmadi.');
     } finally {
@@ -86,17 +117,50 @@ export function MasterProfileEditPage() {
     setDistrictDraft('');
   };
 
-  const addPortfolioImage = () => {
-    const trimmed = imageDraft.trim();
-    if (!trimmed) return;
-    if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
-      toast.error('Rasm havolasi http:// yoki https:// bilan boshlanishi kerak.');
+  const handleSelectAvatar = (file: File) => {
+    const err = validateImageFile(file);
+    if (err) {
+      toast.error(err);
       return;
     }
-    if (!portfolioImages.includes(trimmed)) {
-      setPortfolioImages((prev) => [...prev, trimmed]);
+    setAvatarFile(createSelectedImageFile(file));
+    setRemoveAvatar(false);
+  };
+
+  const handleRemoveAvatar = () => {
+    setAvatarFile(null);
+    setExistingAvatarUrl(null);
+    setRemoveAvatar(true);
+  };
+
+  const handleAddPortfolioFiles = (files: File[]) => {
+    const remaining = MAX_PORTFOLIO_FILES - portfolioImages.length - newPortfolioFiles.length;
+    if (remaining <= 0) {
+      toast.info(`Ko‘pi bilan ${MAX_PORTFOLIO_FILES} ta rasm saqlash mumkin.`);
+      return;
     }
-    setImageDraft('');
+    const accepted: SelectedImageFile[] = [];
+    for (const file of files.slice(0, remaining)) {
+      const err = validateImageFile(file);
+      if (err) {
+        toast.error(err);
+      } else {
+        accepted.push(createSelectedImageFile(file));
+      }
+    }
+    if (accepted.length > 0) {
+      setNewPortfolioFiles((prev) => [...prev, ...accepted]);
+    }
+  };
+
+  const handleRemoveNewPortfolioFile = (id: string) => {
+    setNewPortfolioFiles((prev) => {
+      const target = prev.find((item) => item.id === id);
+      if (target) {
+        URL.revokeObjectURL(target.previewUrl);
+      }
+      return prev.filter((item) => item.id !== id);
+    });
   };
 
   const handleSave = async (event: React.FormEvent) => {
@@ -109,14 +173,38 @@ export function MasterProfileEditPage() {
 
     setSaving(true);
     try {
+      let avatarUrlPayload: string | null | undefined;
+      if (avatarFile) {
+        const urls = await uploadImagesFormData([avatarFile.file], 'avatars');
+        avatarUrlPayload = urls[0] ?? null;
+      } else if (removeAvatar) {
+        avatarUrlPayload = null;
+      }
+
+      let nextPortfolioImages = portfolioImages;
+      if (newPortfolioFiles.length > 0) {
+        const uploadedUrls = await uploadImagesFormData(
+          newPortfolioFiles.map((item) => item.file),
+          'portfolio',
+        );
+        nextPortfolioImages = [...portfolioImages, ...uploadedUrls];
+      }
+
       const updated = await updateMyMasterProfile({
+        ...(avatarUrlPayload !== undefined ? { avatarUrl: avatarUrlPayload } : {}),
         bio: bio.trim() || null,
         experienceYears: Math.floor(exp),
         districts,
-        portfolioImages,
+        portfolioImages: nextPortfolioImages,
         categoryIds: selectedCategoryIds,
       });
+
       setProfile(updated);
+      setExistingAvatarUrl(updated.user.avatarUrl ?? null);
+      setAvatarFile(null);
+      setRemoveAvatar(false);
+      setPortfolioImages(updated.portfolioImages);
+      setNewPortfolioFiles([]);
       await refreshMe();
       toast.success('Profilingiz muvaffaqiyatli saqlandi!');
     } catch (err) {
@@ -172,6 +260,22 @@ export function MasterProfileEditPage() {
       </div>
 
       <form onSubmit={handleSave} className="space-y-5">
+        {/* Avatar */}
+        <Card className="space-y-3">
+          <div>
+            <h2 className="text-base font-bold text-slate-900">Profil rasmi (Avatar)</h2>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Telefondan yoki kompyuterdan rasm yuklang (max 5 MB)
+            </p>
+          </div>
+          <AvatarFilePicker
+            value={avatarFile}
+            existingUrl={resolveMediaUrl(existingAvatarUrl)}
+            onSelect={handleSelectAvatar}
+            onRemove={handleRemoveAvatar}
+          />
+        </Card>
+
         <Card className="space-y-4">
           <Textarea
             label="O‘zingiz haqingizda (Bio)"
@@ -268,45 +372,31 @@ export function MasterProfileEditPage() {
         </Card>
 
         {/* Portfolio Images */}
-        <Card className="space-y-3">
-          <h2 className="text-base font-bold text-slate-900">Portfolio rasmlari</h2>
-          <div className="flex gap-2">
-            <Input
-              placeholder="https://example.com/work.jpg"
-              value={imageDraft}
-              onChange={(e) => setImageDraft(e.target.value)}
-              leftAddon={<ImagePlus className="h-4 w-4" />}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  addPortfolioImage();
-                }
-              }}
-            />
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={addPortfolioImage}
-              leftIcon={<Plus className="h-4 w-4" />}
-              className="shrink-0"
-            >
-              Qo‘shish
-            </Button>
+        <Card className="space-y-4">
+          <div>
+            <h2 className="text-base font-bold text-slate-900">Portfolio rasmlari</h2>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Mavjud rasmlarni o‘chirishingiz yoki qurilmangizdan yangi rasmlar qo‘shishingiz mumkin
+            </p>
           </div>
 
           {portfolioImages.length > 0 && (
-            <div className="space-y-2">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
               {portfolioImages.map((url, idx) => (
                 <div
                   key={`${url}-${idx}`}
-                  className="flex items-center justify-between gap-3 rounded-control border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                  className="group relative aspect-square overflow-hidden rounded-xl border border-slate-200 bg-slate-100"
                 >
-                  <span className="truncate text-slate-700">{url}</span>
+                  <img
+                    src={resolveMediaUrl(url) ?? url}
+                    alt={`Portfolio rasm ${idx + 1}`}
+                    className="h-full w-full object-cover"
+                  />
                   <button
                     type="button"
                     aria-label="Rasmni o‘chirish"
                     onClick={() => setPortfolioImages((prev) => prev.filter((_, i) => i !== idx))}
-                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-rose-600 hover:bg-rose-50"
+                    className="absolute right-2 top-2 inline-flex h-9 w-9 items-center justify-center rounded-full bg-slate-900/70 text-white backdrop-blur-sm transition-colors hover:bg-rose-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
@@ -314,6 +404,13 @@ export function MasterProfileEditPage() {
               ))}
             </div>
           )}
+
+          <PortfolioFilePicker
+            items={newPortfolioFiles}
+            onAddFiles={handleAddPortfolioFiles}
+            onRemove={handleRemoveNewPortfolioFile}
+            maxFiles={Math.max(0, MAX_PORTFOLIO_FILES - portfolioImages.length)}
+          />
         </Card>
 
         <Button

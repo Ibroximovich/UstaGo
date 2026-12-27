@@ -8,11 +8,14 @@ const optionalBooleanQuerySchema = z
 const imageUrlSchema = z
   .string()
   .trim()
-  .url('Each portfolio image must be a valid URL')
   .max(500, 'Image URL must be at most 500 characters')
-  .refine((url) => url.startsWith('http://') || url.startsWith('https://'), {
-    message: 'Image URL must start with http:// or https://',
-  });
+  .refine(
+    (url) =>
+      url.startsWith('http://') || url.startsWith('https://') || url.startsWith('/uploads/'),
+    {
+      message: 'Image URL must start with http://, https://, or /uploads/',
+    },
+  );
 
 export const masterIdParamsSchema = z.object({
   id: z.string().uuid('Invalid master profile ID'),
@@ -35,6 +38,7 @@ export const listMastersQuerySchema = z.object({
 
 export const updateMasterProfileSchema = z
   .object({
+    avatarUrl: imageUrlSchema.nullable().optional(),
     bio: z.string().trim().max(2000, 'Bio must be at most 2000 characters').nullable().optional(),
     experienceYears: z
       .number()
@@ -65,6 +69,7 @@ export const updateMasterProfileSchema = z
   })
   .refine(
     (data) =>
+      data.avatarUrl !== undefined ||
       data.bio !== undefined ||
       data.experienceYears !== undefined ||
       data.districts !== undefined ||

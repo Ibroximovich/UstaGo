@@ -32,6 +32,7 @@ export interface User {
   id: string;
   fullName: string;
   phone: string;
+  avatarUrl: string | null;
   role: UserRole;
   telegramId: string | null;
   isActive: boolean;
@@ -92,6 +93,7 @@ export interface PaginatedResult<T> {
 export interface PublicUserSummary {
   id: string;
   fullName: string;
+  avatarUrl?: string | null;
 }
 
 export interface PublicMaster {
@@ -243,6 +245,7 @@ export interface CreateOfferRequest {
 }
 
 export interface UpdateMasterProfileRequest {
+  avatarUrl?: string | null;
   bio?: string | null;
   experienceYears?: number;
   districts?: string[];
@@ -261,6 +264,7 @@ export interface OwnMasterProfile extends MasterProfile {
     id: string;
     fullName: string;
     phone: string;
+    avatarUrl: string | null;
     role: UserRole;
     telegramId: string | null;
     isActive: boolean;

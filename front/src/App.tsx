@@ -5,11 +5,13 @@ import { RoleGuard } from '@/components/auth/RoleGuard';
 import { AuthProvider } from '@/context/AuthContext';
 import { ToastProvider } from '@/context/ToastContext';
 import { AdminDashboardPage } from '@/pages/AdminDashboardPage';
+import { ClientProfilePage } from '@/pages/ClientProfilePage';
 import { CreateOrderPage } from '@/pages/CreateOrderPage';
 import { HomePage } from '@/pages/HomePage';
 import { LoginPage } from '@/pages/LoginPage';
 import { MasterDashboardPage } from '@/pages/MasterDashboardPage';
 import { MasterDetailPage } from '@/pages/MasterDetailPage';
+import { MasterOnboardingPage } from '@/pages/MasterOnboardingPage';
 import { MasterProfileEditPage } from '@/pages/MasterProfileEditPage';
 import { MastersPage } from '@/pages/MastersPage';
 import { MyOrdersPage } from '@/pages/MyOrdersPage';
@@ -53,6 +55,14 @@ export function App() {
                 }
               />
               <Route
+                path="/profile"
+                element={
+                  <ProtectedRoute>
+                    <ClientProfilePage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
                 path="/orders/:id"
                 element={
                   <ProtectedRoute>
@@ -62,6 +72,16 @@ export function App() {
               />
 
               {/* Master flow */}
+              <Route
+                path="/master/onboarding"
+                element={
+                  <ProtectedRoute>
+                    <RoleGuard allowedRoles={['MASTER']}>
+                      <MasterOnboardingPage />
+                    </RoleGuard>
+                  </ProtectedRoute>
+                }
+              />
               <Route
                 path="/master/dashboard"
                 element={

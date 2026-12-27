@@ -13,6 +13,8 @@ const envSchema = z.object({
   JWT_EXPIRES_IN: z.string().min(1).default('7d'),
   TELEGRAM_BOT_TOKEN: z.string().trim().default(''),
   BCRYPT_SALT_ROUNDS: z.coerce.number().int().min(8).max(15).default(12),
+  UPLOAD_DIR: z.string().min(1).default('uploads'),
+  MAX_FILE_SIZE_MB: z.coerce.number().int().min(1).max(20).default(5),
 });
 
 const parsed = envSchema.safeParse(process.env);

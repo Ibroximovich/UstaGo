@@ -58,12 +58,13 @@ export function RegisterPage() {
         role,
       });
 
-      toast.success(
-        user.role === 'MASTER'
-          ? 'Usta hisobi yaratildi! Profilingiz tekshiruvdan o‘tgach katalogda ko‘rinadi.'
-          : 'Ro‘yxatdan o‘tish muvaffaqiyatli yakunlandi!',
-      );
-      navigate('/', { replace: true });
+      if (user.role === 'MASTER') {
+        toast.success('Usta hisobi yaratildi! Endi profilingizni qisqacha to‘ldiring.');
+        navigate('/master/onboarding', { replace: true });
+      } else {
+        toast.success('Ro‘yxatdan o‘tish muvaffaqiyatli yakunlandi!');
+        navigate('/', { replace: true });
+      }
     } catch (error) {
       if (error instanceof ApiError) {
         if (error.details && error.details.length > 0) {

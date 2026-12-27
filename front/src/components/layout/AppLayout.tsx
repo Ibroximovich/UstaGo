@@ -12,6 +12,7 @@ import {
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
+import { resolveMediaUrl } from '@/config/env';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { cn } from '@/utils/cn';
@@ -27,6 +28,7 @@ interface NavItem {
 const navItems: NavItem[] = [
   { to: '/masters', label: 'Ustalar', icon: Wrench },
   { to: '/orders/my', label: 'Buyurtmalarim', icon: ClipboardList, roles: ['CLIENT'] },
+  { to: '/profile', label: 'Profilim', icon: UserIcon, roles: ['CLIENT'] },
   { to: '/master/dashboard', label: 'Kabinet', icon: Briefcase, roles: ['MASTER'] },
   { to: '/master/profile', label: 'Profilim', icon: UserIcon, roles: ['MASTER'] },
   { to: '/admin', label: 'Admin panel', icon: ShieldCheck, roles: ['ADMIN'] },
@@ -120,14 +122,28 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           <div className="hidden items-center gap-2.5 md:flex">
             {isAuthenticated && user && role ? (
               <>
-                <div className="flex items-center gap-2.5 rounded-full border border-slate-200 bg-slate-50 py-1.5 pl-3 pr-2">
+                <Link
+                  to={role === 'MASTER' ? '/master/profile' : '/profile'}
+                  className="flex items-center gap-2.5 rounded-full border border-slate-200 bg-slate-50 py-1 pl-1.5 pr-2.5 hover:bg-slate-100 transition-colors"
+                >
+                  {resolveMediaUrl(user.avatarUrl) ? (
+                    <img
+                      src={resolveMediaUrl(user.avatarUrl) ?? undefined}
+                      alt={user.fullName}
+                      className="h-7 w-7 rounded-full object-cover border border-slate-200"
+                    />
+                  ) : (
+                    <div className="flex h-7 w-7 items-center justify-center rounded-full bg-primary-100 text-xs font-bold text-primary-700">
+                      {user.fullName.charAt(0).toUpperCase()}
+                    </div>
+                  )}
                   <span className="max-w-[140px] truncate text-sm font-semibold text-slate-800">
                     {user.fullName}
                   </span>
                   <Badge variant={role === 'ADMIN' ? 'danger' : role === 'MASTER' ? 'warning' : 'primary'}>
                     {roleLabel[role]}
                   </Badge>
-                </div>
+                </Link>
                 <Button
                   variant="ghost"
                   size="sm"
@@ -196,13 +212,26 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             </div>
 
             {isAuthenticated && user && role && (
-              <div className="border-b border-slate-100 bg-slate-50 px-4 py-3.5">
-                <p className="truncate text-sm font-bold text-slate-900">{user.fullName}</p>
-                <p className="mt-0.5 text-xs text-slate-500">{user.phone}</p>
-                <div className="mt-2">
-                  <Badge variant={role === 'ADMIN' ? 'danger' : role === 'MASTER' ? 'warning' : 'primary'}>
-                    {roleLabel[role]}
-                  </Badge>
+              <div className="flex items-center gap-3 border-b border-slate-100 bg-slate-50 px-4 py-3.5">
+                {resolveMediaUrl(user.avatarUrl) ? (
+                  <img
+                    src={resolveMediaUrl(user.avatarUrl) ?? undefined}
+                    alt={user.fullName}
+                    className="h-11 w-11 shrink-0 rounded-full object-cover border border-slate-200"
+                  />
+                ) : (
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary-100 text-sm font-bold text-primary-700">
+                    {user.fullName.charAt(0).toUpperCase()}
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-bold text-slate-900">{user.fullName}</p>
+                  <p className="mt-0.5 text-xs text-slate-500">{user.phone}</p>
+                  <div className="mt-1.5">
+                    <Badge variant={role === 'ADMIN' ? 'danger' : role === 'MASTER' ? 'warning' : 'primary'}>
+                      {roleLabel[role]}
+                    </Badge>
+                  </div>
                 </div>
               </div>
             )}

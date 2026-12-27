@@ -9,6 +9,7 @@ const userPublicSelect = {
   id: true,
   fullName: true,
   phone: true,
+  avatarUrl: true,
   role: true,
   telegramId: true,
   isActive: true,

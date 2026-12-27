@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { NextFunction, Request, Response } from 'express';
 import { JsonWebTokenError, TokenExpiredError } from 'jsonwebtoken';
+import multer from 'multer';
 import { ZodError } from 'zod';
 import { env } from '../config/env';
 import { AppError } from '../utils/appError';
@@ -64,6 +65,18 @@ export function errorHandler(
     statusCode = 400;
     code = 'DATABASE_VALIDATION_ERROR';
     message = 'Invalid database query parameters';
+  } else if (err instanceof multer.MulterError) {
+    statusCode = 400;
+    if (err.code === 'LIMIT_FILE_SIZE') {
+      code = 'FILE_TOO_LARGE';
+      message = 'Fayl hajmi ruxsat etilgan limitdan katta.';
+    } else if (err.code === 'LIMIT_FILE_COUNT') {
+      code = 'TOO_MANY_FILES';
+      message = 'Bir vaqtda ko‘pi bilan 10 ta rasm yuklash mumkin.';
+    } else {
+      code = `UPLOAD_${err.code}`;
+      message = 'Fayl yuklashda xatolik yuz berdi.';
+    }
   } else if (err instanceof SyntaxError && 'status' in err && (err as { status?: number }).status === 400) {
     statusCode = 400;
     code = 'INVALID_JSON';

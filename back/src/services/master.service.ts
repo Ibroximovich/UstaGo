@@ -37,6 +37,7 @@ const publicMasterSelect = {
     select: {
       id: true,
       fullName: true,
+      avatarUrl: true,
     },
   },
   categories: publicCategorySelect,
@@ -80,6 +81,7 @@ const ownMasterProfileSelect = {
       id: true,
       fullName: true,
       phone: true,
+      avatarUrl: true,
       role: true,
       telegramId: true,
       isActive: true,
@@ -276,6 +278,13 @@ export async function updateMyMasterProfile(userId: string, input: UpdateMasterP
           skipDuplicates: true,
         });
       }
+    }
+
+    if (input.avatarUrl !== undefined) {
+      await tx.user.update({
+        where: { id: userId },
+        data: { avatarUrl: input.avatarUrl },
+      });
     }
 
     const updateData: Prisma.MasterProfileUpdateInput = {};

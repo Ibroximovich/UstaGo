@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import { Badge, Button, Card, EmptyState, Modal, Skeleton } from '@/components/ui';
+import { resolveMediaUrl } from '@/config/env';
 import { useAuth } from '@/context/AuthContext';
 import { getMasterById } from '@/services/masters.service';
 import { getMasterReviews } from '@/services/reviews.service';
@@ -146,9 +147,17 @@ export function MasterDetailPage() {
       <Card padding="lg" className="space-y-6">
         <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
           <div className="flex items-start gap-4 min-w-0">
-            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-primary-100 text-xl font-extrabold text-primary-700 sm:h-20 sm:w-20 sm:text-2xl">
-              {getInitials(master.user.fullName) || 'U'}
-            </div>
+            {resolveMediaUrl(master.user.avatarUrl) ? (
+              <img
+                src={resolveMediaUrl(master.user.avatarUrl) ?? undefined}
+                alt={master.user.fullName}
+                className="h-16 w-16 shrink-0 rounded-2xl border border-slate-200 object-cover sm:h-20 sm:w-20"
+              />
+            ) : (
+              <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-primary-100 text-xl font-extrabold text-primary-700 sm:h-20 sm:w-20 sm:text-2xl">
+                {getInitials(master.user.fullName) || 'U'}
+              </div>
+            )}
 
             <div className="space-y-2 min-w-0">
               <div className="flex flex-wrap items-center gap-2">
@@ -265,7 +274,7 @@ export function MasterDetailPage() {
                 className="group relative aspect-square overflow-hidden rounded-xl border border-slate-200 bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
               >
                 <img
-                  src={imgUrl}
+                  src={resolveMediaUrl(imgUrl) ?? imgUrl}
                   alt={`${master.user.fullName} — ish namunasi ${index + 1}`}
                   loading="lazy"
                   className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
@@ -353,7 +362,7 @@ export function MasterDetailPage() {
         {previewImage && (
           <div className="flex items-center justify-center">
             <img
-              src={previewImage}
+              src={resolveMediaUrl(previewImage) ?? previewImage}
               alt="Portfolio kattalashtirilgan rasm"
               className="max-h-[70vh] w-auto rounded-xl object-contain"
             />

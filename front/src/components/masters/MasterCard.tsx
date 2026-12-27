@@ -1,6 +1,7 @@
 import { ArrowRight, Briefcase, MapPin, ShieldCheck, Star } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Badge, Button, Card } from '@/components/ui';
+import { resolveMediaUrl } from '@/config/env';
 import type { PublicMaster } from '@/types';
 
 function getInitials(fullName: string): string {
@@ -22,9 +23,17 @@ export function MasterCard({ master }: { master: PublicMaster }) {
       {/* Header */}
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-primary-100 text-base font-extrabold text-primary-700">
-            {getInitials(master.user.fullName) || 'U'}
-          </div>
+          {resolveMediaUrl(master.user.avatarUrl) ? (
+            <img
+              src={resolveMediaUrl(master.user.avatarUrl) ?? undefined}
+              alt={master.user.fullName}
+              className="h-12 w-12 shrink-0 rounded-full border border-slate-200 object-cover"
+            />
+          ) : (
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-primary-100 text-base font-extrabold text-primary-700">
+              {getInitials(master.user.fullName) || 'U'}
+            </div>
+          )}
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
               <h3 className="truncate text-base font-bold text-slate-900">
