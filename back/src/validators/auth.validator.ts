@@ -32,5 +32,26 @@ export const loginSchema = z.object({
     .min(1, 'Password is required'),
 });
 
+export const refreshTokenSchema = z.object({
+  refreshToken: z
+    .string({ required_error: 'refreshToken is required' })
+    .trim()
+    .min(10, 'Invalid refreshToken'),
+});
+
+export const logoutSchema = z.object({
+  refreshToken: z.string().trim().min(10).optional(),
+});
+
+export const telegramAuthSchema = z.object({
+  initData: z
+    .string({ required_error: 'initData is required' })
+    .trim()
+    .min(1, 'initData is required'),
+});
+
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
+export type RefreshTokenInput = z.infer<typeof refreshTokenSchema>;
+export type LogoutInput = z.infer<typeof logoutSchema>;
+export type TelegramAuthInput = z.infer<typeof telegramAuthSchema>;

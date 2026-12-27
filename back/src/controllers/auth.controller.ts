@@ -2,7 +2,13 @@ import { Request, Response } from 'express';
 import * as authService from '../services/auth.service';
 import { AppError } from '../utils/appError';
 import { asyncHandler } from '../utils/asyncHandler';
-import { LoginInput, RegisterInput } from '../validators/auth.validator';
+import {
+  LoginInput,
+  LogoutInput,
+  RefreshTokenInput,
+  RegisterInput,
+  TelegramAuthInput,
+} from '../validators/auth.validator';
 
 export const register = asyncHandler(async (req: Request, res: Response): Promise<void> => {
   const result = await authService.registerUser(req.body as RegisterInput);
@@ -20,6 +26,38 @@ export const login = asyncHandler(async (req: Request, res: Response): Promise<v
   res.status(200).json({
     success: true,
     message: 'Login successful',
+    data: result,
+  });
+});
+
+export const refresh = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+  const { refreshToken } = req.body as RefreshTokenInput;
+  const result = await authService.refreshAuthSession(refreshToken);
+
+  res.status(200).json({
+    success: true,
+    message: 'Session refreshed successfully',
+    data: result,
+  });
+});
+
+export const logout = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+  const { refreshToken } = (req.body ?? {}) as LogoutInput;
+  await authService.logoutUser(refreshToken);
+
+  res.status(200).json({
+    success: true,
+    message: 'Logged out successfully',
+  });
+});
+
+export const telegramAuth = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+  const { initData } = req.body as TelegramAuthInput;
+  const result = await authService.loginWithTelegram(initData);
+
+  res.status(200).json({
+    success: true,
+    message: 'Telegram login successful',
     data: result,
   });
 });

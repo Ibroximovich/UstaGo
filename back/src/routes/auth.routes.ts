@@ -3,7 +3,13 @@ import rateLimit from 'express-rate-limit';
 import * as authController from '../controllers/auth.controller';
 import { authMiddleware } from '../middlewares/auth.middleware';
 import { validate } from '../middlewares/validate.middleware';
-import { loginSchema, registerSchema } from '../validators/auth.validator';
+import {
+  loginSchema,
+  logoutSchema,
+  refreshTokenSchema,
+  registerSchema,
+  telegramAuthSchema,
+} from '../validators/auth.validator';
 
 const router = Router();
 
@@ -23,6 +29,9 @@ const authRateLimiter = rateLimit({
 
 router.post('/register', authRateLimiter, validate(registerSchema), authController.register);
 router.post('/login', authRateLimiter, validate(loginSchema), authController.login);
+router.post('/refresh', authRateLimiter, validate(refreshTokenSchema), authController.refresh);
+router.post('/logout', validate(logoutSchema), authController.logout);
+router.post('/telegram', authRateLimiter, validate(telegramAuthSchema), authController.telegramAuth);
 router.get('/me', authMiddleware, authController.me);
 
 export default router;
