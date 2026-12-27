@@ -1,8 +1,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import {
   api,
+  clearStoredTokens,
+  getStoredRefreshToken,
   getStoredToken,
   registerUnauthorizedHandler,
+  setStoredRefreshToken,
   setStoredToken,
 } from '@/services/api';
 import type { AuthPayload, LoginRequest, RegisterRequest, User, UserRole } from '@/types';
@@ -20,13 +23,33 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
+function getTelegramInitData(): string | null {
+  try {
+    const raw = window.Telegram?.WebApp?.initData;
+    return typeof raw === 'string' && raw.trim().length > 0 ? raw.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
-  const [isInitializing, setIsInitializing] = useState<boolean>(() => Boolean(getStoredToken()));
+  const [isInitializing, setIsInitializing] = useState<boolean>(
+    () => Boolean(getStoredToken() || getStoredRefreshToken() || getTelegramInitData()),
+  );
 
   const logout = useCallback(() => {
-    setStoredToken(null);
+    const refreshToken = getStoredRefreshToken();
+    clearStoredTokens();
     setUser(null);
+
+    if (refreshToken) {
+      void api
+        .post('/auth/logout', { refreshToken }, { skipAuth: true })
+        .catch(() => {
+          // best-effort server-side revocation
+        });
+    }
   }, []);
 
   useEffect(() => {
@@ -40,7 +63,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const refreshMe = useCallback(async (): Promise<User | null> => {
     const token = getStoredToken();
-    if (!token) {
+    const refreshToken = getStoredRefreshToken();
+    if (!token && !refreshToken) {
       setUser(null);
       return null;
     }
@@ -52,7 +76,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(response.data.user);
       return response.data.user;
     } catch {
-      setStoredToken(null);
+      clearStoredTokens();
       setUser(null);
       return null;
     }
@@ -62,11 +86,35 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     let active = true;
 
     async function bootstrap() {
-      if (!getStoredToken()) {
-        if (active) setIsInitializing(false);
-        return;
+      const hasTokens = Boolean(getStoredToken() || getStoredRefreshToken());
+
+      if (hasTokens) {
+        const restored = await refreshMe();
+        if (restored) {
+          if (active) setIsInitializing(false);
+          return;
+        }
       }
-      await refreshMe();
+
+      // Telegram Mini App auto-login if initData is available
+      const initData = getTelegramInitData();
+      if (initData) {
+        try {
+          const response = await api.post<AuthPayload>(
+            '/auth/telegram',
+            { initData },
+            { skipAuth: true },
+          );
+          if (active) {
+            setStoredToken(response.data.accessToken);
+            setStoredRefreshToken(response.data.refreshToken);
+            setUser(response.data.user);
+          }
+        } catch {
+          // User not linked or invalid initData -> stay guest cleanly
+        }
+      }
+
       if (active) setIsInitializing(false);
     }
 
@@ -82,6 +130,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       skipAuth: true,
     });
     setStoredToken(response.data.accessToken);
+    setStoredRefreshToken(response.data.refreshToken);
     setUser(response.data.user);
     return response.data.user;
   }, []);
@@ -91,6 +140,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       skipAuth: true,
     });
     setStoredToken(response.data.accessToken);
+    setStoredRefreshToken(response.data.refreshToken);
     setUser(response.data.user);
     return response.data.user;
   }, []);

@@ -63,6 +63,7 @@ export interface ApiErrorResponse {
 
 export interface AuthPayload {
   accessToken: string;
+  refreshToken: string;
   user: User;
 }
 

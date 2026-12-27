@@ -27,7 +27,7 @@ interface NavItem {
 
 const navItems: NavItem[] = [
   { to: '/masters', label: 'Ustalar', icon: Wrench },
-  { to: '/orders/my', label: 'Buyurtmalarim', icon: ClipboardList, roles: ['CLIENT'] },
+  { to: '/orders/my', label: 'Kabinetim', icon: ClipboardList, roles: ['CLIENT'] },
   { to: '/profile', label: 'Profilim', icon: UserIcon, roles: ['CLIENT'] },
   { to: '/master/dashboard', label: 'Kabinet', icon: Briefcase, roles: ['MASTER'] },
   { to: '/master/profile', label: 'Profilim', icon: UserIcon, roles: ['MASTER'] },

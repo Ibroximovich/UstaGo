@@ -1,7 +1,8 @@
 import { env } from '@/config/env';
-import type { ApiErrorDetail, ApiErrorResponse, ApiSuccessResponse } from '@/types';
+import type { ApiErrorDetail, ApiErrorResponse, ApiSuccessResponse, AuthPayload } from '@/types';
 
 const TOKEN_STORAGE_KEY = 'ustatop_access_token';
+const REFRESH_TOKEN_STORAGE_KEY = 'ustatop_refresh_token';
 
 export class ApiError extends Error {
   public readonly status: number;
@@ -37,6 +38,31 @@ export function setStoredToken(token: string | null): void {
   }
 }
 
+export function getStoredRefreshToken(): string | null {
+  try {
+    return window.localStorage.getItem(REFRESH_TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredRefreshToken(token: string | null): void {
+  try {
+    if (token) {
+      window.localStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, token);
+    } else {
+      window.localStorage.removeItem(REFRESH_TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage errors in restricted contexts
+  }
+}
+
+export function clearStoredTokens(): void {
+  setStoredToken(null);
+  setStoredRefreshToken(null);
+}
+
 type UnauthorizedHandler = () => void;
 let onUnauthorizedHandler: UnauthorizedHandler | null = null;
 
@@ -60,17 +86,67 @@ function normalizeErrorDetails(raw: unknown): ApiErrorDetail[] | undefined {
   return items.length > 0 ? items : undefined;
 }
 
+// Single in-flight refresh promise prevents duplicate refresh calls on parallel 401s
+let activeRefreshPromise: Promise<string | null> | null = null;
+
+async function tryRefreshAccessToken(): Promise<string | null> {
+  const refreshToken = getStoredRefreshToken();
+  if (!refreshToken) {
+    return null;
+  }
+
+  if (activeRefreshPromise) {
+    return activeRefreshPromise;
+  }
+
+  activeRefreshPromise = (async () => {
+    try {
+      const response = await fetch(`${env.apiUrl}/auth/refresh`, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ refreshToken }),
+      });
+
+      if (!response.ok) {
+        return null;
+      }
+
+      const json = (await response.json()) as ApiSuccessResponse<AuthPayload>;
+      setStoredToken(json.data.accessToken);
+      setStoredRefreshToken(json.data.refreshToken);
+      return json.data.accessToken;
+    } catch {
+      return null;
+    } finally {
+      activeRefreshPromise = null;
+    }
+  })();
+
+  return activeRefreshPromise;
+}
+
 export interface RequestOptions extends Omit<RequestInit, 'body'> {
   body?: unknown;
   skipAuth?: boolean;
   suppressUnauthorizedEvent?: boolean;
+  _retriedAfterRefresh?: boolean;
 }
 
 export async function apiRequest<T>(
   endpoint: string,
   options: RequestOptions = {},
 ): Promise<ApiSuccessResponse<T>> {
-  const { body, headers, skipAuth = false, suppressUnauthorizedEvent = false, ...rest } = options;
+  const {
+    body,
+    headers,
+    skipAuth = false,
+    suppressUnauthorizedEvent = false,
+    _retriedAfterRefresh = false,
+    ...rest
+  } = options;
 
   const requestHeaders = new Headers(headers);
   if (!requestHeaders.has('Accept')) {
@@ -105,6 +181,24 @@ export async function apiRequest<T>(
     );
   }
 
+  // On 401, attempt a silent refresh once before clearing auth state
+  const isAuthEndpoint =
+    normalizedEndpoint.startsWith('/auth/login') ||
+    normalizedEndpoint.startsWith('/auth/register') ||
+    normalizedEndpoint.startsWith('/auth/refresh') ||
+    normalizedEndpoint.startsWith('/auth/logout') ||
+    normalizedEndpoint.startsWith('/auth/telegram');
+
+  if (response.status === 401 && !skipAuth && !_retriedAfterRefresh && !isAuthEndpoint) {
+    const newAccessToken = await tryRefreshAccessToken();
+    if (newAccessToken) {
+      return apiRequest<T>(endpoint, {
+        ...options,
+        _retriedAfterRefresh: true,
+      });
+    }
+  }
+
   let parsed: unknown = null;
   const contentType = response.headers.get('content-type') || '';
   if (contentType.includes('application/json')) {
@@ -125,8 +219,8 @@ export async function apiRequest<T>(
         ? 'Sessiya muddati tugagan. Iltimos, qaytadan kiring.'
         : 'So‘rovni bajarishda xatolik yuz berdi.');
 
-    if (response.status === 401 && !skipAuth) {
-      setStoredToken(null);
+    if (response.status === 401 && !skipAuth && !isAuthEndpoint) {
+      clearStoredTokens();
       if (!suppressUnauthorizedEvent && onUnauthorizedHandler) {
         onUnauthorizedHandler();
       }
