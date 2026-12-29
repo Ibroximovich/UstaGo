@@ -1,14 +1,26 @@
+import { imageForm } from './upload.service';
 import { api } from './api';
 import type {
   CreateOrderRequest,
+  DirectAction, WorkAction, ComplaintReason,
   OrderItem,
   OrderStatus,
   PaginatedResult,
 } from '@/types';
 
-export async function createOrder(payload: CreateOrderRequest): Promise<OrderItem> {
-  const response = await api.post<{ order: OrderItem }>('/orders', payload);
+export async function createOrder(payload: CreateOrderRequest, files: File[] = []): Promise<OrderItem> {
+  const body = files.length
+    ? imageForm(files, Object.fromEntries(Object.entries(payload).map(([k, v]) => [k, String(v)])))
+    : payload;
+  const response = await api.post<{ order: OrderItem }>('/orders', body);
   return response.data.order;
+}
+
+export async function getOrderPhoto(orderId: string, imageId: string, signal: AbortSignal) {
+  const response = await api.get<Blob>(`/orders/${orderId}/images/${imageId}`, {
+    signal, headers: { Accept: 'image/webp' }, cache: 'no-store',
+  });
+  return response.data;
 }
 
 export async function getMyOrders(params: {
@@ -46,21 +58,35 @@ export async function getOrdersFeed(params: {
 }
 
 export async function getOrderById(id: string): Promise<OrderItem> {
-  const response = await api.get<{ order: OrderItem }>(`/orders/${id}`);
+  const response = await api.get<{ order: OrderItem }>(`/orders/${id}?preview=1`);
   return response.data.order;
+}
+
+export async function decideDirect(id: string, action: DirectAction, offerId?: string) {
+  await api.patch(`/orders/${id}/direct`, { action, offerId });
+}
+
+export async function workAction(id: string, action: WorkAction) {
+  return (await api.patch<{ id: string }>(`/orders/${id}/work`, { action })).data;
+}
+
+export async function complain(id: string, reason: ComplaintReason, comment: string) {
+  await api.post(`/orders/${id}/complaints`, { reason, comment });
 }
 
 export async function closeOrder(
   id: string,
   status: 'CANCELLED' | 'COMPLETED',
+  afterObjection = false,
 ): Promise<OrderItem> {
-  const response = await api.patch<{ order: OrderItem }>(`/orders/${id}/close`, { status });
+  const response = await api.patch<{ order: OrderItem }>(`/orders/${id}/close`, { status, afterObjection });
   return response.data.order;
 }
 
-export async function confirmMatch(id: string, offerId: string): Promise<OrderItem> {
+export async function confirmMatch(id: string, offerId: string, shareContact: boolean): Promise<OrderItem> {
   const response = await api.patch<{ order: OrderItem }>(`/orders/${id}/confirm-match`, {
     offerId,
+    shareContact,
   });
   return response.data.order;
 }

@@ -5,6 +5,7 @@ import { env } from '../config/env';
 
 export interface AccessTokenPayload {
   sub: string;
+  sid: string;
   role: UserRole;
   phone: string;
 }
@@ -23,14 +24,16 @@ export function verifyAccessToken(token: string): AccessTokenPayload {
     typeof decoded !== 'object' ||
     decoded === null ||
     typeof decoded.sub !== 'string' ||
+    typeof decoded.sid !== 'string' ||
     typeof decoded.role !== 'string' ||
     typeof decoded.phone !== 'string'
   ) {
-    throw new Error('Malformed token payload');
+    throw new jwt.JsonWebTokenError('Malformed token payload');
   }
 
   return {
     sub: decoded.sub,
+    sid: decoded.sid,
     role: decoded.role as UserRole,
     phone: decoded.phone,
   };

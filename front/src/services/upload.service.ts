@@ -13,21 +13,41 @@ export function validateImageFile(file: File): string | null {
   return null;
 }
 
-/**
- * Ready for multipart/form-data upload once the backend exposes POST /api/uploads
- * backed by Cloudinary or Supabase Storage.
- */
+export function imageForm(files: File[], fields: Record<string, string>): FormData {
+  const form = new FormData();
+  for (const [key, value] of Object.entries(fields)) form.append(key, value);
+  for (const file of files) form.append('files', file);
+  return form;
+}
+
+export async function checkOrderPhoto(file: File) {
+  const error = validateImageFile(file);
+  if (error) throw new Error(error);
+  const bytes = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+  const magic = String.fromCharCode(...bytes);
+  const supported = (file.type === 'image/jpeg' && magic.startsWith('\xff\xd8\xff')) ||
+    (file.type === 'image/png' && magic.startsWith('\x89PNG\r\n\x1a\n')) ||
+    (file.type === 'image/webp' && magic.startsWith('RIFF') && magic.slice(8) === 'WEBP');
+  if (!supported) throw new Error('JPG, PNG yoki WebP formatidagi rasmni tanlang.');
+  const preview = new Image();
+  preview.src = URL.createObjectURL(file);
+  try {
+    await preview.decode();
+    if (preview.naturalWidth * preview.naturalHeight > 50_000_000) throw new Error();
+  } catch {
+    throw new Error('Rasmni o‘qib bo‘lmadi. Boshqa rasm tanlang.');
+  } finally {
+    URL.revokeObjectURL(preview.src);
+  }
+}
+
 export async function uploadImagesFormData(
   files: File[],
   folder: 'avatars' | 'portfolio' = 'portfolio',
 ): Promise<string[]> {
   if (files.length === 0) return [];
 
-  const formData = new FormData();
-  formData.append('folder', folder);
-  for (const file of files) {
-    formData.append('files', file);
-  }
+  const formData = imageForm(files, { folder });
 
   const headers = new Headers();
   const token = getStoredToken();

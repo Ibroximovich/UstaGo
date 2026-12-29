@@ -97,7 +97,14 @@ export function ClientProfilePage() {
         </p>
       </div>
 
-      <form onSubmit={handleSave} className="space-y-5">
+      {user.masterProfile?.verificationStatus === 'APPROVED' && (
+        <p className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">Ism yoki suratni o‘zgartirsangiz, usta profilingizni qayta tasdiqlashga yuborishingiz kerak.</p>
+      )}
+      <form onSubmit={handleSave}>
+        <fieldset className="min-w-0 space-y-5" disabled={['PENDING','BLOCKED'].includes(user.masterProfile?.verificationStatus ?? '')}>
+        {['PENDING','BLOCKED'].includes(user.masterProfile?.verificationStatus ?? '') && (
+          <p className="text-sm text-slate-600">Usta profilingiz holati tufayli ism va suratni hozircha o‘zgartirib bo‘lmaydi.</p>
+        )}
         <Card className="space-y-3">
           <div>
             <h2 className="text-base font-bold text-slate-900">Profil rasmi</h2>
@@ -126,7 +133,7 @@ export function ClientProfilePage() {
             value={user.phone}
             disabled
             leftAddon={<Phone className="h-4 w-4" />}
-            helperText="Telefon raqamni o‘zgartirib bo‘lmaydi"
+            helperText="Yangi raqamni tasdiqlash uchun botga /phone yuborib, o‘z kontaktingizni ulashing."
           />
         </Card>
 
@@ -140,6 +147,7 @@ export function ClientProfilePage() {
         >
           Saqlash
         </Button>
+        </fieldset>
       </form>
     </div>
   );

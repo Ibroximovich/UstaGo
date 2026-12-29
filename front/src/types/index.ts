@@ -1,10 +1,12 @@
 export type UserRole = 'CLIENT' | 'MASTER' | 'ADMIN';
-export type VerificationStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'BLOCKED';
+export type AccountMode = Exclude<UserRole, 'ADMIN'>;
+export type VerificationStatus = 'DRAFT' | 'PENDING' | 'APPROVED' | 'REJECTED' | 'BLOCKED';
 export type PreferredTime = 'NOW' | 'TODAY' | 'TOMORROW';
 export type OrderStatus = 'OPEN' | 'MATCHED' | 'COMPLETED' | 'EXPIRED' | 'CANCELLED';
 export type OfferStatus = 'PENDING' | 'ACCEPTED' | 'REJECTED';
 
 export interface Category {
+  problems?: { title: string; requiresDescription: boolean }[];
   id: string;
   name: string;
   slug: string;
@@ -21,6 +23,9 @@ export interface MasterProfile {
   portfolioImages: string[];
   isAvailable: boolean;
   verificationStatus: VerificationStatus;
+  submittedAt: string | null;
+  moderationReason: string | null;
+  revision: number;
   ratingAvg: number;
   ratingCount: number;
   categories: Category[];
@@ -35,6 +40,9 @@ export interface User {
   avatarUrl: string | null;
   role: UserRole;
   telegramId: string | null;
+  phoneVerifiedAt: string | null;
+  phoneVerificationMethod: 'TELEGRAM_CONTACT' | null;
+  preferredMode: AccountMode | null;
   isActive: boolean;
   masterProfile: MasterProfile | null;
   createdAt: string;
@@ -128,6 +136,7 @@ export interface ReviewItem {
 }
 
 export interface PublicMasterDetail extends PublicMaster {
+  completedCount: number;
   reviews: ReviewItem[];
 }
 
@@ -181,7 +190,38 @@ export interface OrderClientSummary {
   phone?: string;
 }
 
+export type OrderType = 'BROADCAST' | 'DIRECT';
+export type DirectAction = 'DECLINE' | 'REJECT' | 'BROADCAST' | 'CANCEL';
+export type WorkAction = 'REQUEST' | 'OBJECT' | 'CONTINUE' | 'NO_SHOW' | 'UNABLE' | 'RESTART';
+export type ComplaintReason = 'NO_SHOW' | 'QUALITY' | 'PRICE' | 'CLIENT_ISSUE' | 'CONDUCT' | 'OTHER';
+export interface ComplaintItem {
+  id: string;
+  orderId: string;
+  client: string;
+  master: string;
+  fromClient: boolean;
+  reason: ComplaintReason;
+  comment?: string | null;
+  createdAt: string;
+  status: 'OPEN' | 'RESOLVED';
+  adminNote?: string | null;
+  resolvedAt?: string | null;
+}
+
 export interface OrderItem {
+  finishRequestedAt?: string | null;
+  continuedAt?: string | null;
+  objectedAt?: string | null;
+  workStop?: 'NO_SHOW' | 'UNABLE' | null;
+  completedAt?: string | null;
+  completionMode?: 'AUTO' | 'CLIENT' | null;
+  hasOpenComplaint?: boolean;
+  myOpenComplaint?: boolean;
+  review?: { id: string } | null;
+  restartedAs?: { id: string } | null;
+  type: OrderType;
+  directResult?: 'MASTER_DECLINED' | 'CLIENT_DECLINED' | 'WITHDRAWN' | null;
+  selectedMasterPhone?: string;
   id: string;
   clientId?: string;
   categoryId?: string;
@@ -189,6 +229,7 @@ export interface OrderItem {
   description?: string;
   images?: string[];
   district: string;
+  distanceKm?: number | null;
   locationLat?: number | null;
   locationLng?: number | null;
   preferredTime: PreferredTime;
@@ -215,6 +256,7 @@ export interface MyOfferItem {
   status: OfferStatus;
   createdAt: string;
   order: {
+    type: OrderType;
     id: string;
     title: string;
     district: string;
@@ -228,10 +270,12 @@ export interface MyOfferItem {
 }
 
 export interface CreateOrderRequest {
+  type?: OrderType;
+  targetMasterId?: string;
+  requestId: string;
   categoryId: string;
   title: string;
   description: string;
-  images?: string[];
   district: string;
   locationLat?: number;
   locationLng?: number;
@@ -240,15 +284,17 @@ export interface CreateOrderRequest {
 }
 
 export interface CreateOfferRequest {
+  sharePhone: boolean;
   proposedPrice: number;
   estimatedArrival: string;
   comment?: string;
 }
 
 export interface UpdateMasterProfileRequest {
+  fullName?: string;
   avatarUrl?: string | null;
   bio?: string | null;
-  experienceYears?: number;
+  experienceYears?: number | null;
   districts?: string[];
   portfolioImages?: string[];
   categoryIds?: string[];
@@ -261,6 +307,9 @@ export interface CreateReviewRequest {
 }
 
 export interface OwnMasterProfile extends MasterProfile {
+  experienceProvided: boolean;
+  completedCount?: number;
+  reviews?: ReviewItem[];
   user: {
     id: string;
     fullName: string;
@@ -268,6 +317,7 @@ export interface OwnMasterProfile extends MasterProfile {
     avatarUrl: string | null;
     role: UserRole;
     telegramId: string | null;
+    phoneVerifiedAt: string | null;
     isActive: boolean;
   };
 }
@@ -285,12 +335,17 @@ export interface AdminStats {
   reviewsCount: number;
 }
 
+export type Decision = 'APPROVED' | 'REJECTED' | 'BLOCKED' | 'UNBLOCKED';
 export interface AdminMasterItem extends OwnMasterProfile {
+  overdue: boolean;
+  decisions: {id: string; action: Decision; previousStatus: VerificationStatus; newStatus: VerificationStatus;
+    reason: string | null; createdAt: string; admin: { fullName: string } }[];
   offersCount: number;
   reviewsCount: number;
 }
 
 export interface AdminOrderItem {
+  type: OrderType;
   id: string;
   title: string;
   district: string;
@@ -322,6 +377,18 @@ export interface AdminOrderItem {
       };
     };
   } | null;
+}
+
+export interface AdminUserItem {
+  id: string;
+  fullName: string;
+  phone: string;
+  phoneVerified: boolean;
+  role: UserRole;
+  isActive: boolean;
+  createdAt: string;
+  masterProfile: { verificationStatus: VerificationStatus } | null;
+  ordersCount: number;
 }
 
 export interface AdminUserStatusResponse {

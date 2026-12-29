@@ -1,8 +1,11 @@
 import { Prisma, VerificationStatus } from '@prisma/client';
 import { prisma } from '../config/prisma';
 import { AppError } from '../utils/appError';
-import { ListMastersQuery, UpdateMasterProfileInput } from '../validators/master.validator';
+import { ListMastersQuery, UpdateMasterAvailabilityInput, UpdateMasterProfileInput } from '../validators/master.validator';
 
+import { lockProfile, validName } from './moderation.service';
+
+const completed = { select: { offers: { where: { selectedForOrder: { status: 'COMPLETED' } } } } } as const;
 const publicCategorySelect = {
   select: {
     category: {
@@ -45,6 +48,7 @@ const publicMasterSelect = {
 
 const publicMasterDetailSelect = {
   ...publicMasterSelect,
+  _count: completed,
   reviews: {
     select: {
       id: true,
@@ -64,6 +68,8 @@ const publicMasterDetailSelect = {
 } satisfies Prisma.MasterProfileSelect;
 
 const ownMasterProfileSelect = {
+  submittedAt: true, moderationReason: true, revision: true, experienceProvided: true,
+  _count: completed, reviews: publicMasterDetailSelect.reviews,
   id: true,
   userId: true,
   bio: true,
@@ -81,6 +87,7 @@ const ownMasterProfileSelect = {
       id: true,
       fullName: true,
       phone: true,
+      phoneVerifiedAt: true,
       avatarUrl: true,
       role: true,
       telegramId: true,
@@ -110,6 +117,7 @@ function serializeMaster<
 >(master: T) {
   return {
     ...master,
+    ...('_count' in master && { completedCount: (master._count as { offers: number }).offers }),
     ratingAvg: Number(master.ratingAvg),
     categories: master.categories.map((entry) => entry.category),
   };
@@ -230,87 +238,108 @@ export async function getMyMasterProfile(userId: string) {
 }
 
 export async function updateMyMasterProfile(userId: string, input: UpdateMasterProfileInput) {
-  const updated = await prisma.$transaction(async (tx) => {
-    const existing = await tx.masterProfile.findUnique({
-      where: { userId },
-      select: { id: true },
-    });
-
-    if (!existing) {
-      throw AppError.notFound(
-        'Master profile not found for this account',
-        'MASTER_PROFILE_NOT_FOUND',
-      );
-    }
-
-    if (input.categoryIds !== undefined) {
-      if (input.categoryIds.length > 0) {
-        const activeCategories = await tx.category.findMany({
-          where: {
-            id: { in: input.categoryIds },
-            isActive: true,
-          },
-          select: { id: true },
-        });
-
-        const foundIds = new Set(activeCategories.map((c) => c.id));
-        const invalidIds = input.categoryIds.filter((id) => !foundIds.has(id));
-
-        if (invalidIds.length > 0) {
-          throw AppError.badRequest(
-            'One or more selected categories do not exist or are inactive',
-            { invalidCategoryIds: invalidIds },
-            'INVALID_CATEGORIES',
-          );
-        }
-      }
-
-      await tx.masterCategory.deleteMany({
-        where: { masterProfileId: existing.id },
-      });
-
-      if (input.categoryIds.length > 0) {
-        await tx.masterCategory.createMany({
-          data: input.categoryIds.map((categoryId) => ({
-            masterProfileId: existing.id,
-            categoryId,
-          })),
-          skipDuplicates: true,
-        });
-      }
-    }
-
-    if (input.avatarUrl !== undefined) {
-      await tx.user.update({
-        where: { id: userId },
-        data: { avatarUrl: input.avatarUrl },
-      });
-    }
-
-    const updateData: Prisma.MasterProfileUpdateInput = {};
-    if (input.bio !== undefined) updateData.bio = input.bio;
-    if (input.experienceYears !== undefined) updateData.experienceYears = input.experienceYears;
-    if (input.districts !== undefined) updateData.districts = input.districts;
-    if (input.portfolioImages !== undefined) updateData.portfolioImages = input.portfolioImages;
-
-    if (Object.keys(updateData).length > 0) {
-      return tx.masterProfile.update({
-        where: { id: existing.id },
-        data: updateData,
-        select: ownMasterProfileSelect,
-      });
-    }
-
-    return tx.masterProfile.findUniqueOrThrow({
-      where: { id: existing.id },
-      select: ownMasterProfileSelect,
-    });
-  });
-
+  const updated = await prisma.$transaction(tx => applyProfileEdit(tx, userId, input));
   return serializeMaster(updated);
 }
 
-export async function updateMyAvailability(userId: string, isAvailable: boolean) {
+// Both the client and master editors write the same name and avatar.
+export async function applyProfileEdit(tx: Prisma.TransactionClient, userId: string, input: UpdateMasterProfileInput) {
+  const existing = await lockProfile(tx, userId);
+  const status = existing.verificationStatus;
+  const identityChanged = (input.fullName !== undefined && input.fullName !== existing.user.fullName)
+    || (input.avatarUrl !== undefined && input.avatarUrl !== existing.user.avatarUrl);
+  const categoriesChanged = input.categoryIds !== undefined &&
+    (input.categoryIds.length !== existing.categories.length ||
+      existing.categories.some(c => !input.categoryIds!.includes(c.categoryId)));
+  if (status === 'PENDING') throw AppError.conflict('Tekshiruv tugaguncha profilni tahrirlab bo‘lmaydi.', 'UNDER_REVIEW');
+  if (status === 'BLOCKED') throw AppError.forbidden('Usta profili bloklangan.', 'MASTER_BLOCKED');
+  const recheck = status === 'APPROVED' && (identityChanged || categoriesChanged);
+  if (status === 'APPROVED') {
+    if ((input.fullName !== undefined && !validName(input.fullName)) || input.avatarUrl === null ||
+        input.categoryIds?.length === 0 || input.districts?.length === 0 ||
+        (input.bio !== undefined && !input.bio?.trim()) || input.experienceYears === null) {
+      throw AppError.badRequest('Majburiy ma’lumotni olib tashlab bo‘lmaydi.', undefined, 'PROFILE_INCOMPLETE');
+    }
+    if (recheck && await tx.offer.count({ where: {
+      masterId: existing.id, selectedForOrder: { status: 'MATCHED' },
+    } })) throw AppError.conflict('Avval tanlangan buyurtmani yakunlang.', 'ACTIVE_MATCH');
+  }
+  if (categoriesChanged && input.categoryIds !== undefined) {
+    if (input.categoryIds.length > 0) {
+      const activeCategories = await tx.category.findMany({
+        where: {
+          id: { in: input.categoryIds },
+          isActive: true,
+        },
+        select: { id: true },
+      });
+
+      const foundIds = new Set(activeCategories.map((c) => c.id));
+      const invalidIds = input.categoryIds.filter((id) => !foundIds.has(id));
+
+      if (invalidIds.length > 0) {
+        throw AppError.badRequest(
+          'One or more selected categories do not exist or are inactive',
+          { invalidCategoryIds: invalidIds },
+          'INVALID_CATEGORIES',
+        );
+      }
+    }
+
+    await tx.masterCategory.deleteMany({
+      where: { masterProfileId: existing.id },
+    });
+
+    if (input.categoryIds.length > 0) {
+      await tx.masterCategory.createMany({
+        data: input.categoryIds.map((categoryId) => ({
+          masterProfileId: existing.id,
+          categoryId,
+        })),
+        skipDuplicates: true,
+      });
+    }
+  }
+
+  if (identityChanged) {
+    await tx.user.update({
+      where: { id: userId },
+      data: { avatarUrl: input.avatarUrl, fullName: input.fullName },
+    });
+  }
+
+  const updateData: Prisma.MasterProfileUpdateInput = {};
+  if (recheck) {
+    updateData.verificationStatus = 'DRAFT';
+    updateData.submittedAt = null;
+    updateData.moderationReason = null;
+    updateData.isAvailable = false;
+    updateData.revision = { increment: 1 };
+  }
+  if (input.bio !== undefined) updateData.bio = input.bio;
+  if (input.experienceYears !== undefined) {
+    updateData.experienceYears = input.experienceYears ?? 0;
+    updateData.experienceProvided = input.experienceYears !== null;
+  }
+  if (input.districts !== undefined) updateData.districts = input.districts;
+  if (input.portfolioImages !== undefined) updateData.portfolioImages = input.portfolioImages;
+
+  if (Object.keys(updateData).length > 0) {
+    return tx.masterProfile.update({
+      where: { id: existing.id },
+      data: updateData,
+      select: ownMasterProfileSelect,
+    });
+  }
+
+  return tx.masterProfile.findUniqueOrThrow({
+    where: { id: existing.id },
+    select: ownMasterProfileSelect,
+  });
+}
+
+export async function updateMyAvailability(userId: string, input: UpdateMasterAvailabilityInput) {
+  const { isAvailable, locationLat, locationLng } = input;
   const existing = await prisma.masterProfile.findUnique({
     where: { userId },
     select: {
@@ -326,6 +355,7 @@ export async function updateMyAvailability(userId: string, isAvailable: boolean)
   if (existing.verificationStatus !== VerificationStatus.APPROVED) {
     const messages: Record<Exclude<VerificationStatus, 'APPROVED'>, { msg: string; code: string }> =
       {
+        DRAFT: { msg: 'Profil hali tasdiqlanmagan.', code: 'MASTER_NOT_APPROVED' },
         PENDING: {
           msg: 'Your profile is pending verification. Availability can only be changed after approval.',
           code: 'MASTER_NOT_APPROVED',
@@ -345,8 +375,13 @@ export async function updateMyAvailability(userId: string, isAvailable: boolean)
   }
 
   const updated = await prisma.masterProfile.update({
-    where: { id: existing.id },
-    data: { isAvailable },
+    where: { id: existing.id, verificationStatus: 'APPROVED' },
+    // A new availability period or a denied refresh must not reuse a stale fix.
+    data: {
+      isAvailable,
+      locationLat: isAvailable ? locationLat ?? null : null,
+      locationLng: isAvailable ? locationLng ?? null : null,
+    },
     select: ownMasterProfileSelect,
   });
 

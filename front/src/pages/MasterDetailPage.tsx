@@ -128,9 +128,8 @@ export function MasterDetailPage() {
   }
 
   const firstCategoryId = master.categories[0]?.id;
-  const orderTarget = firstCategoryId
-    ? `/orders/new?categoryId=${encodeURIComponent(firstCategoryId)}`
-    : '/orders/new';
+  const general = firstCategoryId ? '/orders/new?categoryId=' + firstCategoryId : '/orders/new';
+  const orderTarget = '/orders/new?targetMasterId=' + master.id + (firstCategoryId ? '&categoryId=' + firstCategoryId : '');
 
   const hasMoreReviews =
     reviewsPagination !== null && reviewsPagination.page < reviewsPagination.totalPages;
@@ -184,7 +183,7 @@ export function MasterDetailPage() {
 
                 <span className="inline-flex items-center gap-1.5">
                   <Briefcase className="h-4 w-4 text-slate-400" />
-                  {master.experienceYears} yil tajriba
+                  {master.experienceYears} yil tajriba · {master.completedCount} ta bajarilgan buyurtma
                 </span>
               </div>
 
@@ -200,7 +199,13 @@ export function MasterDetailPage() {
             </div>
           </div>
 
-          <Link
+          {!master.isAvailable ? (
+            <div className="space-y-2 text-sm">
+              <p className="font-bold text-amber-800">Usta hozir band.</p>
+              <Link className="block py-2 font-semibold text-primary-700" to="/masters">Boshqa ustalarni ko‘rish</Link>
+              <Link className="block py-2 font-semibold text-primary-700" to={general}>Umumiy so‘rov qoldirish</Link>
+            </div>
+          ) : <Link
             to={isAuthenticated ? orderTarget : '/login'}
             state={!isAuthenticated ? { from: { pathname: orderTarget } } : undefined}
             className="w-full sm:w-auto shrink-0"
@@ -211,9 +216,9 @@ export function MasterDetailPage() {
               fullWidth
               rightIcon={<ArrowRight className="h-4 w-4" />}
             >
-              So‘rov qoldirish
+              Ustaga murojaat qilish
             </Button>
-          </Link>
+          </Link>}
         </div>
 
         {/* Bio */}

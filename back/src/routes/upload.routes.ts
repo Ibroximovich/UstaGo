@@ -63,6 +63,23 @@ const upload = multer({
   },
 });
 
+// Order photos are authenticated multipart attachments, never written to /uploads.
+export const orderUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    // Busboy raises LIMIT_FILE_SIZE when the configured byte count is reached.
+    fileSize: Math.min(env.MAX_FILE_SIZE_MB, 5) * 1024 * 1024 + 1,
+    files: 5, fields: 12, fieldSize: 8192,
+  },
+  fileFilter: (_req, file, cb) => {
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.mimetype)) {
+      cb(AppError.badRequest('JPG, PNG yoki WebP rasm tanlang.', undefined, 'INVALID_FILE_TYPE'));
+      return;
+    }
+    cb(null, true);
+  },
+}).array('files', 5);
+
 const router = Router();
 
 router.post('/', authMiddleware, upload.array('files', 10), uploadController.uploadImages);

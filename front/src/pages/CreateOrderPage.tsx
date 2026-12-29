@@ -1,35 +1,36 @@
-import React, { useEffect, useState } from 'react';
-import {
-  ArrowLeft,
-  Clock,
-  ImagePlus,
-  MapPin,
-  Plus,
-  Trash2,
-  Zap,
-} from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, Check, MapPin, Wrench, Zap } from 'lucide-react';
+import { createSelectedImageFile, PortfolioFilePicker, type SelectedImageFile } from '@/components/masters/ImageFilePicker';
+import { checkOrderPhoto } from '@/services/upload.service';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Button, Card, Input, Select, Textarea } from '@/components/ui';
+import { Button, Card, Input, Textarea } from '@/components/ui';
 import { useToast } from '@/context/ToastContext';
 import { ApiError } from '@/services/api';
+import { getMasterById } from '@/services/masters.service';
 import { getCategories } from '@/services/categories.service';
+import { requestLocation, type LocationFix } from '@/services/location';
 import { createOrder } from '@/services/orders.service';
 import { cn } from '@/utils/cn';
 import type { Category, PreferredTime } from '@/types';
 
-const preferredTimeOptions: Array<{
-  value: PreferredTime;
-  title: string;
-  subtitle: string;
-  ttlHint: string;
-}> = [
-  { value: 'NOW', title: 'Hozir', subtitle: 'Shoshilinch', ttlHint: '4 soat amal qiladi' },
-  { value: 'TODAY', title: 'Bugun', subtitle: 'Kun davomida', ttlHint: '12 soat amal qiladi' },
-  { value: 'TOMORROW', title: 'Ertaga', subtitle: 'Rejalashtirilgan', ttlHint: '24 soat amal qiladi' },
-];
+const preferredTimeOptions = [
+  { value: 'NOW', title: 'Hozir', dot: 'bg-rose-500' },
+  { value: 'TODAY', title: 'Bugun', dot: 'bg-amber-400' },
+  { value: 'TOMORROW', title: 'Ertaga', dot: 'bg-blue-500' },
+] as const;
+
+const choice = (selected: boolean) => cn(
+  'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border px-2 text-sm font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-primary-500',
+  selected ? 'border-primary-600 bg-primary-50 text-primary-800 ring-1 ring-inset ring-primary-600'
+    : 'border-slate-200 bg-white text-slate-700 hover:border-primary-300',
+);
 
 export function CreateOrderPage() {
   const [searchParams] = useSearchParams();
+  const targetId = searchParams.get('targetMasterId');
+  const direct = targetId !== null;
+  const [name, setName] = useState('');
+  const [unavailable, setUnavailable] = useState('');
   const navigate = useNavigate();
   const toast = useToast();
 
@@ -38,10 +39,29 @@ export function CreateOrderPage() {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [district, setDistrict] = useState('');
+  const [location, setLocation] = useState<LocationFix | null>();
+  const [locating, setLocating] = useState(false);
   const [preferredTime, setPreferredTime] = useState<PreferredTime>('TODAY');
-  const [expiresInHours, setExpiresInHours] = useState('');
-  const [imageUrlDraft, setImageUrlDraft] = useState('');
-  const [images, setImages] = useState<string[]>([]);
+  const [images, setImages] = useState<SelectedImageFile[]>([]);
+  const [checking, setChecking] = useState(false);
+  const [imageError, setImageError] = useState('');
+  const [reload, setReload] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [requestId] = useState(() => {
+    if (crypto.randomUUID) return crypto.randomUUID();
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    bytes[6] = (bytes[6] & 15) | 64;
+    bytes[8] = (bytes[8] & 63) | 128;
+    return Array.from(bytes, (b, i) => ([4, 6, 8, 10].includes(i) ? '-' : '') + b.toString(16).padStart(2, '0')).join('');
+  });
+  const busy = useRef(false);
+  const previews = useRef(new Set<string>());
+  const category = categories.find(item => item.id === categoryId);
+  const problem = category?.problems?.find(item => item.title === title);
+  useEffect(() => {
+    const urls = previews.current;
+    return () => urls.forEach(url => URL.revokeObjectURL(url));
+  }, []);
 
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -49,62 +69,83 @@ export function CreateOrderPage() {
 
   useEffect(() => {
     let active = true;
-    getCategories()
-      .then((data) => {
+    setLoading(true);
+    setUnavailable('');
+    setName('');
+    setFormError(null);
+    Promise.all([getCategories(), direct ? (/^[a-f0-9-]{36}$/i.test(targetId)
+      ? getMasterById(targetId) : Promise.reject(new Error())) : null])
+      .then(([data, master]) => {
         if (!active) return;
-        setCategories(data);
-        const paramId = searchParams.get('categoryId');
-        if (paramId && data.some((c) => c.id === paramId)) {
-          setCategoryId(paramId);
+        if (master) {
+          setName(master.user.fullName);
+          if (!master.isAvailable) setUnavailable('Usta hozir band.');
         }
+        const choices = data.filter(c => (!master || master.categories.some(item => item.id === c.id)) && c.isActive !== false && c.problems?.length)
+          .sort((a, b) => Number(b.slug === 'santexnik') - Number(a.slug === 'santexnik'));
+        setCategories(choices);
+        const id = searchParams.get('categoryId');
+        setCategoryId(choices.find(c => c.id === id)?.id ?? (master ? choices[0]?.id ?? '' : ''));
+        setTitle('');
       })
       .catch(() => {
-        // user sees empty select fallback
-      });
-    return () => {
-      active = false;
-    };
-  }, [searchParams]);
+        if (!active) return;
+        setCategories([]);
+        if (direct) setUnavailable('Usta ma’lumotini yuklab bo‘lmadi.');
+      })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [searchParams, reload, direct, targetId]);
 
-  const handleAddImage = () => {
-    const trimmed = imageUrlDraft.trim();
-    if (!trimmed) return;
-    if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
-      setFieldErrors((prev) => ({
-        ...prev,
-        imageUrl: 'Rasm havolasi http:// yoki https:// bilan boshlanishi kerak',
-      }));
+  const addImages = async (files: File[]) => {
+    if (busy.current) return;
+    setImageError('');
+    if (files.length + images.length > 5) {
+      setImageError('Ko‘pi bilan 5 ta rasm tanlang.');
       return;
     }
-    if (images.length >= 10) {
-      toast.info('Ko‘pi bilan 10 ta rasm qo‘shish mumkin.');
-      return;
+    busy.current = true;
+    setChecking(true);
+    try {
+      for (const file of files) await checkOrderPhoto(file);
+      const items = files.map(createSelectedImageFile);
+      items.forEach(item => previews.current.add(item.previewUrl));
+      setImages(previous => [...previous, ...items]);
+    } catch (error) {
+      setImageError(error instanceof Error ? error.message : 'Rasmni qayta tanlang.');
+    } finally {
+      busy.current = false;
+      setChecking(false);
     }
-    if (!images.includes(trimmed)) {
-      setImages((prev) => [...prev, trimmed]);
+  };
+
+  const removeImage = (id: string) => {
+    const item = images.find(image => image.id === id);
+    if (!item || busy.current) return;
+    URL.revokeObjectURL(item.previewUrl);
+    previews.current.delete(item.previewUrl);
+    setImages(images.filter(image => image.id !== id));
+    setImageError('');
+  };
+
+  const locate = async () => {
+    if (busy.current) return;
+    busy.current = true;
+    setLocating(true);
+    try {
+      setLocation(await requestLocation());
+    } finally {
+      busy.current = false;
+      setLocating(false);
     }
-    setImageUrlDraft('');
-    setFieldErrors((prev) => {
-      const next = { ...prev };
-      delete next.imageUrl;
-      return next;
-    });
   };
 
   const validate = () => {
     const errors: Record<string, string> = {};
-    if (!categoryId) errors.categoryId = 'Kategoriyani tanlang';
-    if (title.trim().length < 3) errors.title = 'Sarlavha kamida 3 ta belgi bo‘lsin';
-    if (description.trim().length < 10) {
-      errors.description = 'Muammo tavsifi kamida 10 ta belgi bo‘lsin';
-    }
-    if (district.trim().length < 2) errors.district = 'Tumanni kiriting';
-    if (expiresInHours) {
-      const num = Number(expiresInHours);
-      if (Number.isNaN(num) || num < 1 || num > 168) {
-        errors.expiresInHours = '1 dan 168 soatgacha qiymat kiriting';
-      }
-    }
+    if (!category) errors.categoryId = 'Xizmat turini tanlang.';
+    else if (!problem) errors.title = 'Muammoni tanlang.';
+    if (problem?.requiresDescription && !description.trim()) errors.description = 'Muammoni qisqacha yozing.';
+    if (district.trim().length < 2) errors.district = 'Tuman nomini kiriting.';
     setFieldErrors(errors);
     return Object.keys(errors).length === 0;
   };
@@ -112,205 +153,167 @@ export function CreateOrderPage() {
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     setFormError(null);
-    if (!validate()) return;
+    if (busy.current || loading || unavailable || (direct && !name) || !validate()) return;
+    busy.current = true;
 
     setSubmitting(true);
     try {
       const created = await createOrder({
+        requestId,
+        ...(direct && { type: 'DIRECT' as const, targetMasterId: targetId }),
         categoryId,
-        title: title.trim(),
+        title,
         description: description.trim(),
         district: district.trim(),
+        ...location,
         preferredTime,
-        images,
-        ...(expiresInHours ? { expiresInHours: Number(expiresInHours) } : {}),
-      });
-      toast.success('E’loningiz yaratildi! Ustalar tez orada taklif yuborishadi.');
+      }, images.map(image => image.file));
+      toast.success(direct ? 'Shaxsiy so‘rov yuborildi.' : '✅ E’loningiz muvaffaqiyatli joylashtirildi! Ustalardan takliflarni kuting.');
       navigate(`/orders/${created.id}`, { replace: true });
     } catch (error) {
-      if (error instanceof ApiError) {
-        setFormError(error.message);
-      } else {
-        setFormError('E’lon yaratishda kutilmagan xatolik yuz berdi.');
-      }
-    } finally {
+      busy.current = false;
       setSubmitting(false);
+      if (direct && error instanceof ApiError && ['MASTER_BUSY','MASTER_UNAVAILABLE','MASTER_CATEGORY_MISMATCH',
+        'OUTSIDE_SERVICE_AREA','SELF_ORDER'].includes(error.code)) {
+        if (error.code === 'OUTSIDE_SERVICE_AREA') setFormError(error.message);
+        else setUnavailable(error.message);
+        return;
+      }
+      setFormError(error instanceof ApiError && ['INVALID_PROBLEM', 'INVALID_CATEGORY', 'INVALID_IMAGE',
+        'DESCRIPTION_REQUIRED', 'TOO_MANY_FILES', 'FILE_TOO_LARGE', 'NETWORK_ERROR'].includes(error.code)
+        ? error.message : 'E’lonni joylashtirib bo‘lmadi. Qayta urinib ko‘ring.');
     }
   };
 
   return (
-    <div className="mx-auto w-full max-w-2xl px-4 py-8 sm:px-6 lg:px-8 space-y-6">
-      <Link to="/orders/my" className="inline-block">
-        <Button variant="ghost" size="sm" leftIcon={<ArrowLeft className="h-4 w-4" />}>
-          Buyurtmalarimga qaytish
-        </Button>
-      </Link>
-
-      <div className="space-y-1">
-        <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
-          Yangi so‘rov (e’lon) yaratish
-        </h1>
-        <p className="text-sm text-slate-600">
-          Muammoingizni qisqa yozing — ko‘pi bilan 5 ta tasdiqlangan usta taklif yuboradi.
-        </p>
+    <div className="mx-auto w-full max-w-2xl space-y-4 px-4 pb-10 pt-4 sm:px-6 sm:pt-6">
+      <div className="flex items-center gap-3">
+        <Link to="/orders/my" aria-label="Buyurtmalarimga qaytish"
+          className="grid h-11 w-11 place-items-center rounded-full border border-slate-200 bg-white text-slate-700">
+          <ArrowLeft size={20} />
+        </Link>
+        <h1 className="text-2xl font-extrabold tracking-tight">{direct ? (name ? name + 'ga shaxsiy so‘rov' : 'Shaxsiy so‘rov') : 'Yangi e’lon'}</h1>
       </div>
+      {direct && <p className="rounded-xl bg-primary-50 p-3 text-sm font-medium text-primary-800">
+        Bu so‘rov faqat tanlangan ustaga yuboriladi.
+      </p>}
+      {direct && (unavailable || formError) && <Card padding="sm" className="space-y-2 text-sm">
+        {unavailable && <p role="alert" className="font-bold text-amber-800">{unavailable}</p>}
+        <Link className="block py-2 font-semibold text-primary-700" to="/masters">Boshqa ustalarni ko‘rish</Link>
+        <Link className="block py-2 font-semibold text-primary-700"
+          to={categoryId ? '/orders/new?categoryId=' + categoryId : '/orders/new'}>Umumiy so‘rov qoldirish</Link>
+        {unavailable && <Button variant="secondary" onClick={() => setReload(reload+1)}>Qayta urinish</Button>}
+      </Card>}
+      <form hidden={!!unavailable} onSubmit={handleSubmit} noValidate className="space-y-4">
+        <fieldset className="min-w-0 space-y-4" disabled={submitting || checking}>
+          <Card padding="sm" className="space-y-4 sm:p-6">
+            <div className="space-y-3">
+              <h2 className="font-bold">Qaysi xizmat kerak?</h2>
+              {loading ? <p role="status">Xizmatlar yuklanmoqda…</p> : !categories.length ? (
+                <div className="space-y-2 text-sm">
+                  <p>Hozircha xizmatlar mavjud emas.</p>
+                  <Button variant="secondary" onClick={() => setReload(reload + 1)}>Qayta urinish</Button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-3">
+                  {categories.map(item => {
+                    const selected = item.id === categoryId;
+                    const Icon = item.slug === 'elektrik' ? Zap : Wrench;
+                    return (
+                      <button key={item.id} type="button" aria-pressed={selected}
+                        className={cn(choice(selected), 'relative min-h-20 flex-col py-3 sm:flex-row sm:text-base')}
+                        onClick={() => {
+                          if (!selected) { setCategoryId(item.id); setTitle(''); setFieldErrors({}); }
+                        }}>
+                        <Icon size={24} className={item.slug === 'elektrik' ? 'text-amber-500' : 'text-primary-600'} />
+                        {item.name}
+                        {selected && <Check className="absolute right-2 top-2 rounded-full bg-primary-600 p-0.5 text-white" size={18} />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {fieldErrors.categoryId && <p className="text-sm text-rose-600">{fieldErrors.categoryId}</p>}
+            </div>
 
-      {formError && (
-        <div
-          role="alert"
-          className="rounded-control border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700"
-        >
-          {formError}
-        </div>
-      )}
+            {category && <div className="space-y-3 border-t border-slate-100 pt-4">
+              <h2 className="font-bold">Muammoni tanlang</h2>
+              <div className="flex flex-wrap gap-2">
+                {category.problems?.map(item => (
+                  <button key={item.title} type="button" aria-pressed={item.title === title}
+                    className={cn(choice(item.title === title), 'max-w-full rounded-full px-3 py-2')}
+                    onClick={() => {
+                      setTitle(item.title);
+                      setFieldErrors(prev => ({ ...prev, title: '', description: '' }));
+                    }}>
+                    {item.title === title && <Check size={16} className="shrink-0" />}{item.title}
+                  </button>
+                ))}
+              </div>
+              {fieldErrors.title && <p className="text-sm text-rose-600">{fieldErrors.title}</p>}
+            </div>}
 
-      <form onSubmit={handleSubmit} noValidate className="space-y-5">
-        <Card className="space-y-4">
-          <h2 className="text-base font-bold text-slate-900">Asosiy ma’lumotlar</h2>
+            <Textarea
+              label={problem?.requiresDescription ? 'Tavsif (majburiy)' : 'Tavsif (ixtiyoriy)'}
+              placeholder="Muammo haqida qo‘shimcha ma’lumot yozing..."
+              maxLength={1000} rows={3} required={problem?.requiresDescription}
+              value={description} onChange={e => {
+                setDescription(e.target.value);
+                if (fieldErrors.description) setFieldErrors({ ...fieldErrors, description: '' });
+              }}
+              error={fieldErrors.description || undefined} helperText={description.length + '/1000'}
+            />
 
-          <Select
-            label="Kategoriya"
-            placeholder="Kategoriyani tanlang"
-            value={categoryId}
-            onChange={(e) => setCategoryId(e.target.value)}
-            error={fieldErrors.categoryId}
-            options={categories.map((c) => ({ value: c.id, label: c.name }))}
-          />
+            <div className="flex items-center justify-between">
+              <h2 className="font-bold">Rasmlar <span className="text-sm font-normal text-slate-500">(ixtiyoriy)</span></h2>
+              <span className="text-sm font-semibold text-primary-700" aria-live="polite">{images.length}/5</span>
+            </div>
+            <PortfolioFilePicker order items={images} maxFiles={5} onAddFiles={addImages} onRemove={removeImage} />
+            <p className="text-xs text-slate-500" role="status">
+              {checking ? 'Rasmlar tekshirilmoqda…' : 'JPG, PNG yoki WebP · Har biri 5 MB gacha'}
+            </p>
+            {imageError && <p role="alert" className="break-words text-sm text-rose-600">{imageError}</p>}
+          </Card>
 
-          <Input
-            label="Qisqa sarlavha"
-            placeholder="Masalan: Oshxonadagi rozetka ishlamayapti"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            error={fieldErrors.title}
-          />
-
-          <Textarea
-            label="Muammo tavsifi"
-            placeholder="Nima sodir bo‘lganini va qanday yordam kerakligini batafsil yozing..."
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            error={fieldErrors.description}
-            rows={4}
-          />
-        </Card>
-
-        <Card className="space-y-4">
-          <h2 className="text-base font-bold text-slate-900">Manzil va vaqt</h2>
-
-          <Input
-            label="Tuman"
-            placeholder="Masalan: Chilonzor"
-            value={district}
-            onChange={(e) => setDistrict(e.target.value)}
-            error={fieldErrors.district}
-            leftAddon={<MapPin className="h-4 w-4" />}
-          />
-
-          <div className="space-y-2">
-            <span className="block text-sm font-medium text-slate-800">Qachon usta kerak?</span>
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-              {preferredTimeOptions.map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => setPreferredTime(opt.value)}
-                  className={cn(
-                    'flex min-h-[76px] flex-col items-start justify-center rounded-card border-2 p-3 text-left transition-all',
-                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500',
-                    preferredTime === opt.value
-                      ? 'border-primary-600 bg-primary-50 text-primary-900'
-                      : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300',
-                  )}
-                >
-                  <span className="flex items-center gap-1.5 text-sm font-bold">
-                    {opt.value === 'NOW' ? (
-                      <Zap className="h-4 w-4 text-amber-500" />
-                    ) : (
-                      <Clock className="h-4 w-4 text-primary-500" />
-                    )}
-                    {opt.title}
-                  </span>
-                  <span className="text-xs text-slate-500">{opt.subtitle}</span>
-                  <span className="mt-1 text-[11px] font-medium text-slate-400">
-                    {opt.ttlHint}
-                  </span>
+          <Card padding="sm" className="space-y-4 sm:p-6">
+            <h2 className="font-bold">Qachon usta kerak?</h2>
+            <div className="grid grid-cols-3 gap-2">
+              {preferredTimeOptions.map(opt => (
+                <button key={opt.value} type="button" aria-pressed={preferredTime === opt.value}
+                  onClick={() => setPreferredTime(opt.value)} className={cn(choice(preferredTime === opt.value), 'min-h-12')}>
+                  <span className={cn('h-2.5 w-2.5 rounded-full', opt.dot)} />{opt.title}
                 </button>
               ))}
             </div>
-          </div>
-
-          <Input
-            label="E’lon amal qilish muddati (soat, ixtiyoriy)"
-            type="number"
-            min={1}
-            max={168}
-            placeholder="Bo‘sh qoldirsangiz avtomatik belgilanadi"
-            value={expiresInHours}
-            onChange={(e) => setExpiresInHours(e.target.value)}
-            error={fieldErrors.expiresInHours}
-            helperText="1 dan 168 soatgacha (7 kungacha)"
-          />
-        </Card>
-
-        <Card className="space-y-4">
-          <div>
-            <h2 className="text-base font-bold text-slate-900">Rasmlar (ixtiyoriy)</h2>
-            <p className="mt-0.5 text-xs text-slate-500">
-              Muammoni ko‘rsatuvchi rasm havolalarini qo‘shishingiz mumkin (http/https)
-            </p>
-          </div>
-
-          <div className="flex gap-2">
-            <Input
-              placeholder="https://example.com/photo.jpg"
-              value={imageUrlDraft}
-              onChange={(e) => setImageUrlDraft(e.target.value)}
-              error={fieldErrors.imageUrl}
-              leftAddon={<ImagePlus className="h-4 w-4" />}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  handleAddImage();
-                }
-              }}
-            />
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={handleAddImage}
-              leftIcon={<Plus className="h-4 w-4" />}
-              className="shrink-0"
-            >
-              Qo‘shish
-            </Button>
-          </div>
-
-          {images.length > 0 && (
             <div className="space-y-2">
-              {images.map((url, idx) => (
-                <div
-                  key={`${url}-${idx}`}
-                  className="flex items-center justify-between gap-3 rounded-control border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
-                >
-                  <span className="truncate text-slate-700">{url}</span>
-                  <button
-                    type="button"
-                    aria-label="Rasmni o‘chirish"
-                    onClick={() => setImages((prev) => prev.filter((_, i) => i !== idx))}
-                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-rose-600 hover:bg-rose-50"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                </div>
-              ))}
+              <Button fullWidth variant="secondary" loading={locating} leftIcon={<MapPin size={18} />}
+                onClick={() => void locate()}>
+                {locating ? 'Lokatsiya aniqlanmoqda…' : 'Lokatsiyamni yuborish'}
+              </Button>
+              <p role="status" className={cn('text-sm', location ? 'font-semibold text-emerald-700' : 'text-slate-600')}>
+                {location ? 'Lokatsiya aniqlandi' : location === null
+                  ? 'Lokatsiya olinmadi. Tuman orqali davom eting.'
+                  : 'Ixtiyoriy. Aniq manzilni faqat tanlagan ustangiz ko‘radi.'}
+              </p>
             </div>
-          )}
-        </Card>
-
-        <Button type="submit" variant="accent" size="lg" fullWidth loading={submitting}>
-          E’lonni joylashtirish
+            <Input label="Tuman" placeholder="Masalan, Chilonzor" maxLength={100} required
+              value={district} onChange={e => {
+                setDistrict(e.target.value);
+                if (fieldErrors.district) setFieldErrors({ ...fieldErrors, district: '' });
+              }} error={fieldErrors.district}
+              leftAddon={<MapPin size={17} />} />
+          </Card>
+        </fieldset>
+        {formError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{formError}</p>}
+        {Object.values(fieldErrors).some(Boolean) && <p role="alert" className="text-sm text-rose-600">
+          {Object.values(fieldErrors).find(Boolean)}
+        </p>}
+        <Button type="submit" variant="accent" size="lg" fullWidth loading={submitting}
+          disabled={checking || locating || loading || !categories.length}>
+          {submitting ? (images.length ? 'Rasmlar yuklanmoqda…' : 'Joylashtirilmoqda…')
+            : formError ? 'Qayta urinish' : direct ? 'Shaxsiy so‘rov yuborish' : 'E’lonni joylashtirish'}
         </Button>
+        <p className="text-center text-sm text-slate-500">{direct ? 'Narxni tanlangan usta taklif qiladi.' : 'Narxni ustalar taklif qiladi.'}</p>
       </form>
     </div>
   );

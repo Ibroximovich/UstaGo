@@ -1,8 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   ArrowRight,
-  Ban,
-  CheckCircle2,
   ClipboardList,
   FolderPlus,
   RefreshCw,
@@ -11,8 +9,9 @@ import {
   Star,
   UserCheck,
   Users,
-  XCircle,
 } from 'lucide-react';
+import { actions, ModerationCard } from '@/components/masters/ModerationCard';
+import { ComplaintList } from '@/components/ComplaintList';
 import { Link } from 'react-router-dom';
 import {
   Badge,
@@ -33,6 +32,7 @@ import {
   getAdminMasters,
   getAdminOrders,
   getAdminStats,
+  getAdminUsers,
   updateAdminUserStatus,
   verifyAdminMaster,
 } from '@/services/admin.service';
@@ -47,19 +47,14 @@ import type {
   AdminStats,
   Category,
   OrderStatus,
-  UserRole,
-  VerificationStatus,
+  UserRole, AdminUserItem, PaginatedResult,
+  VerificationStatus, Decision,
 } from '@/types';
 
-type AdminTab = 'masters' | 'orders' | 'users' | 'categories';
+type AdminTab = 'complaints' | 'masters' | 'orders' | 'users' | 'categories';
 
-interface AggregatedUser {
-  id: string;
-  fullName: string;
-  phone: string;
-  role: UserRole;
-  isActive: boolean;
-}
+const userRoles: Record<UserRole, string> = { CLIENT: 'Mijoz', MASTER: 'Usta', ADMIN: 'Admin' };
+const initialFilters = { page: 1, search: '', role: '' as '' | UserRole, hasMasterProfile: '', isActive: '' };
 
 function toKebabSlug(value: string): string {
   return value
@@ -71,12 +66,14 @@ function toKebabSlug(value: string): string {
     .replace(/-+/g, '-');
 }
 
+type Filter = '' | VerificationStatus | 'OVERDUE';
 const masterStatusOptions = [
-  { value: '', label: 'Barcha holatlar' },
-  { value: 'PENDING', label: 'Tekshiruvda (PENDING)' },
-  { value: 'APPROVED', label: 'Tasdiqlangan (APPROVED)' },
-  { value: 'REJECTED', label: 'Rad etilgan (REJECTED)' },
-  { value: 'BLOCKED', label: 'Bloklangan (BLOCKED)' },
+  { value: '', label: 'Barcha arizalar' },
+  { value: 'PENDING', label: 'Tekshirilmoqda' },
+  { value: 'OVERDUE', label: '48 soatdan oshgan' },
+  { value: 'APPROVED', label: 'Tasdiqlangan' },
+  { value: 'REJECTED', label: 'Rad etilgan' },
+  { value: 'BLOCKED', label: 'Bloklangan' },
 ];
 
 const orderStatusOptions = [
@@ -110,7 +107,10 @@ export function AdminDashboardPage() {
   const [creatingCat, setCreatingCat] = useState(false);
 
   // Masters moderation
-  const [masterStatus, setMasterStatus] = useState<'' | VerificationStatus>('');
+  const [masterStatus, setMasterStatus] = useState<Filter>('');
+  const [page,setPage] = useState(1);
+  const [pages,setPages] = useState(1);
+  const masterRequest = React.useRef(0);
   const [masterSearch, setMasterSearch] = useState('');
   const [masters, setMasters] = useState<AdminMasterItem[]>([]);
   const [loadingMasters, setLoadingMasters] = useState(false);
@@ -119,7 +119,7 @@ export function AdminDashboardPage() {
   // Verify modal
   const [verifyModal, setVerifyModal] = useState<{
     master: AdminMasterItem;
-    status: 'APPROVED' | 'REJECTED' | 'BLOCKED';
+    status: Decision;
   } | null>(null);
   const [verifyReason, setVerifyReason] = useState('');
   const [verifyReasonError, setVerifyReasonError] = useState<string | undefined>();
@@ -135,7 +135,7 @@ export function AdminDashboardPage() {
   const [ordersError, setOrdersError] = useState<string | null>(null);
 
   // User status modal
-  const [userActionTarget, setUserActionTarget] = useState<AggregatedUser | null>(null);
+  const [userActionTarget, setUserActionTarget] = useState<AdminUserItem | null>(null);
   const [updatingUser, setUpdatingUser] = useState(false);
 
   const loadStats = useCallback(async () => {
@@ -168,22 +168,27 @@ export function AdminDashboardPage() {
   }, [toast]);
 
   const loadMasters = useCallback(async () => {
+    const request = ++masterRequest.current;
     setLoadingMasters(true);
     setMastersError(null);
     try {
       const result = await getAdminMasters({
         status: masterStatus || undefined,
         search: masterSearch.trim() || undefined,
-        page: 1,
-        limit: 50,
+        page,
+        limit: 12,
       });
+      if (request !== masterRequest.current) return;
+      setPages(result.pagination.totalPages);
+      if (page > Math.max(1,result.pagination.totalPages)) setPage(Math.max(1,result.pagination.totalPages));
       setMasters(result.items);
     } catch (err) {
+      if (request !== masterRequest.current) return;
       setMastersError(err instanceof ApiError ? err.message : 'Ustalarni yuklab bo‘lmadi.');
     } finally {
-      setLoadingMasters(false);
+      if (request === masterRequest.current) setLoadingMasters(false);
     }
-  }, [masterStatus, masterSearch]);
+  }, [masterStatus, masterSearch, page]);
 
   const loadOrders = useCallback(async () => {
     setLoadingOrders(true);
@@ -208,63 +213,75 @@ export function AdminDashboardPage() {
   useEffect(() => {
     void loadStats();
     void loadCategories();
-    void loadMasters();
     void loadOrders();
-  }, [loadStats, loadCategories, loadMasters, loadOrders]);
+  }, [loadStats, loadCategories, loadOrders]);
 
-  const aggregatedUsers = useMemo<AggregatedUser[]>(() => {
-    const map = new Map<string, AggregatedUser>();
-    if (currentAdmin) {
-      map.set(currentAdmin.id, {
-        id: currentAdmin.id,
-        fullName: currentAdmin.fullName,
-        phone: currentAdmin.phone,
-        role: currentAdmin.role,
-        isActive: currentAdmin.isActive,
+  useEffect(() => {
+    void loadMasters();
+    const timer = setInterval(() => {
+      if (!document.hidden && tab === 'masters') void loadMasters();
+    }, 60000);
+    return () => clearInterval(timer);
+  }, [loadMasters, tab]);
+
+  const [filters, setFilters] = useState(initialFilters);
+  const [users, setUsers] = useState<PaginatedResult<AdminUserItem> | null>(null);
+  const [loadingUsers, setLoadingUsers] = useState(false);
+  const [usersError, setUsersError] = useState(false);
+  const userRequest = React.useRef(0);
+  const loadUsers = useCallback(async () => {
+    const request = ++userRequest.current;
+    setLoadingUsers(true);
+    setUsersError(false);
+    try {
+      const result = await getAdminUsers({
+        page: filters.page, limit: 10, search: filters.search.trim(), role: filters.role || undefined,
+        hasMasterProfile: filters.hasMasterProfile ? filters.hasMasterProfile === 'true' : undefined,
+        isActive: filters.isActive ? filters.isActive === 'true' : undefined,
       });
+      if (request !== userRequest.current) return;
+      const last = Math.max(result.pagination.totalPages, 1);
+      if (filters.page > last) setFilters(previous => ({ ...previous, page: last }));
+      setUsers(result);
+    } catch {
+      if (request === userRequest.current) setUsersError(true);
+    } finally {
+      if (request === userRequest.current) setLoadingUsers(false);
     }
-    for (const m of masters) {
-      map.set(m.user.id, {
-        id: m.user.id,
-        fullName: m.user.fullName,
-        phone: m.user.phone,
-        role: m.user.role,
-        isActive: m.user.isActive,
-      });
-    }
-    for (const o of orders) {
-      if (!map.has(o.client.id)) {
-        map.set(o.client.id, {
-          id: o.client.id,
-          fullName: o.client.fullName,
-          phone: o.client.phone,
-          role: 'CLIENT',
-          isActive: o.client.isActive,
-        });
-      }
-    }
-    return Array.from(map.values());
-  }, [currentAdmin, masters, orders]);
+  }, [filters]);
+
+  useEffect(() => {
+    if (tab !== 'users') return;
+    const timer = window.setTimeout(() => void loadUsers(), 180);
+    return () => { clearTimeout(timer); userRequest.current++; };
+  }, [tab, loadUsers]);
+
+  const filterBy = (patch: Partial<typeof filters>) => setFilters(previous => ({ ...previous, ...patch, page: 1 }));
 
   const handleConfirmVerify = async () => {
     if (!verifyModal) return;
-    if (verifyModal.status === 'BLOCKED' && !verifyReason.trim()) {
-      setVerifyReasonError('Bloklash sababini kiriting.');
+    if (['BLOCKED','REJECTED'].includes(verifyModal.status) && !verifyReason.trim()) {
+      setVerifyReasonError('Qaror sababini kiriting.');
       return;
     }
     setVerifying(true);
     try {
       await verifyAdminMaster(verifyModal.master.id, {
         status: verifyModal.status,
+        revision: verifyModal.master.revision,
         ...(verifyReason.trim() ? { reason: verifyReason.trim() } : {}),
       });
       toast.success(
-        `Usta holati "${verifyModal.status}" ga yangilandi!`,
+        'Qaror saqlandi.',
       );
       setVerifyModal(null);
       setVerifyReason('');
       await Promise.all([loadMasters(), loadStats()]);
     } catch (err) {
+      if (err instanceof ApiError && err.code === 'STALE_DECISION') {
+        setVerifyModal(null);
+        await loadMasters();
+      }
       toast.error(err instanceof ApiError ? err.message : 'Holatni o‘zgartirishda xatolik.');
     } finally {
       setVerifying(false);
@@ -281,7 +298,7 @@ export function AdminDashboardPage() {
         nextActive ? 'Foydalanuvchi faollashtirildi.' : 'Foydalanuvchi bloklandi.',
       );
       setUserActionTarget(null);
-      await Promise.all([loadMasters(), loadOrders(), loadStats()]);
+      await Promise.all([loadUsers(), loadMasters(), loadOrders(), loadStats()]);
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : 'Foydalanuvchi holatini o‘zgartirib bo‘lmadi.');
     } finally {
@@ -323,6 +340,7 @@ export function AdminDashboardPage() {
   const tabs: Array<{ key: AdminTab; label: string; icon: typeof Users }> = [
     { key: 'masters', label: 'Ustalar', icon: UserCheck },
     { key: 'orders', label: 'Buyurtmalar', icon: ClipboardList },
+    { key: 'complaints', label: 'Shikoyatlar', icon: ClipboardList },
     { key: 'users', label: 'Foydalanuvchilar', icon: Users },
     { key: 'categories', label: 'Kategoriyalar', icon: FolderPlus },
   ];
@@ -347,6 +365,7 @@ export function AdminDashboardPage() {
           variant="secondary"
           leftIcon={<RefreshCw className="h-4 w-4" />}
           onClick={() => {
+            if (tab === 'users') void loadUsers();
             void loadStats();
             void loadMasters();
             void loadOrders();
@@ -439,6 +458,7 @@ export function AdminDashboardPage() {
         ))}
       </div>
 
+      {tab === 'complaints' && <ComplaintList />}
       {/* TAB 1: MASTERS */}
       {tab === 'masters' && (
         <div className="space-y-4">
@@ -446,14 +466,14 @@ export function AdminDashboardPage() {
             <Select
               aria-label="Usta holati bo‘yicha filtr"
               value={masterStatus}
-              onChange={(e) => setMasterStatus(e.target.value as '' | VerificationStatus)}
+              onChange={(e) => { setPage(1); setMasterStatus(e.target.value as Filter); }}
               options={masterStatusOptions}
             />
             <Input
               aria-label="Usta qidirish"
               placeholder="Ism yoki telefon..."
               value={masterSearch}
-              onChange={(e) => setMasterSearch(e.target.value)}
+              onChange={(e) => { setPage(1); setMasterSearch(e.target.value); }}
               leftAddon={<Search className="h-4 w-4" />}
             />
             <Button variant="primary" onClick={() => void loadMasters()}>
@@ -477,82 +497,16 @@ export function AdminDashboardPage() {
             <EmptyState title="Mos ustalar topilmadi" />
           ) : (
             <div className="space-y-3">
-              {masters.map((master) => (
-                <Card
-                  key={master.id}
-                  className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between"
-                >
-                  <div className="space-y-1.5 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-base font-bold text-slate-900">
-                        {master.user.fullName}
-                      </span>
-                      <VerificationStatusBadge status={master.verificationStatus} />
-                      <Badge variant={master.isAvailable ? 'success' : 'neutral'}>
-                        {master.isAvailable ? 'Bo‘sh' : 'Band'}
-                      </Badge>
-                    </div>
-                    <p className="text-xs text-slate-500">
-                      {master.user.phone} • {master.experienceYears} yil tajriba • Takliflar:{' '}
-                      {master.offersCount} • Reviewlar: {master.reviewsCount}
-                    </p>
-                    {master.categories.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5 pt-1">
-                        {master.categories.map((c) => (
-                          <Badge key={c.id} variant="primary">
-                            {c.name}
-                          </Badge>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap gap-2 shrink-0">
-                    {master.verificationStatus !== 'APPROVED' && (
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        leftIcon={<CheckCircle2 className="h-4 w-4" />}
-                        onClick={() => {
-                          setVerifyReason('');
-                          setVerifyReasonError(undefined);
-                          setVerifyModal({ master, status: 'APPROVED' });
-                        }}
-                      >
-                        Tasdiqlash
-                      </Button>
-                    )}
-                    {master.verificationStatus !== 'REJECTED' && (
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        leftIcon={<XCircle className="h-4 w-4" />}
-                        onClick={() => {
-                          setVerifyReason('');
-                          setVerifyReasonError(undefined);
-                          setVerifyModal({ master, status: 'REJECTED' });
-                        }}
-                      >
-                        Rad etish
-                      </Button>
-                    )}
-                    {master.verificationStatus !== 'BLOCKED' && (
-                      <Button
-                        variant="danger"
-                        size="sm"
-                        leftIcon={<Ban className="h-4 w-4" />}
-                        onClick={() => {
-                          setVerifyReason('');
-                          setVerifyReasonError(undefined);
-                          setVerifyModal({ master, status: 'BLOCKED' });
-                        }}
-                      >
-                        Bloklash
-                      </Button>
-                    )}
-                  </div>
-                </Card>
-              ))}
+              {masters.map(master => <ModerationCard key={master.id} master={master} decide={status=>{
+                setVerifyReason('');
+                setVerifyReasonError(undefined);
+                setVerifyModal({master,status});
+              }} />)}
+              {pages > 1 && <div className="flex items-center justify-between gap-2">
+                <Button variant="secondary" disabled={page<=1} onClick={()=>setPage(page-1)}>Oldingi</Button>
+                <span>{page} / {pages}</span>
+                <Button variant="secondary" disabled={page>=pages} onClick={()=>setPage(page+1)}>Keyingi</Button>
+              </div>}
             </div>
           )}
         </div>
@@ -618,6 +572,7 @@ export function AdminDashboardPage() {
                   <div className="space-y-1.5 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <OrderStatusBadge status={order.status} />
+                      <Badge variant="primary">{order.type === 'DIRECT' ? 'Shaxsiy so‘rov · DIRECT' : 'Umumiy · BROADCAST'}</Badge>
                       <Badge variant="primary">{order.category.name}</Badge>
                       <Badge variant={order.offersCount === 0 ? 'warning' : 'neutral'}>
                         Takliflar: {order.offersCount} / {order.maxOffers}
@@ -650,16 +605,32 @@ export function AdminDashboardPage() {
       {/* TAB 3: USERS */}
       {tab === 'users' && (
         <div className="space-y-4">
-          <p className="text-xs text-slate-500">
-            Ushbu ro‘yxat yuklangan ustalar, buyurtmalar mijozlari va joriy admin hisobidan
-            shakllantirildi.
-          </p>
-
-          {aggregatedUsers.length === 0 ? (
+          <Card className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-bold">Foydalanuvchilar {users && !usersError && <Badge variant="neutral">{users.pagination.total}</Badge>}</h2>
+              <Button variant="ghost" onClick={()=>setFilters(initialFilters)}>Filtrlarni tozalash</Button>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <Input label="Ism yoki telefon" type="search" placeholder="Qidirish" maxLength={120}
+                leftAddon={<Search size={16} />} value={filters.search}
+                onChange={e=>filterBy({search:e.target.value})} />
+              <Select label="Hisob roli" value={filters.role} onChange={e=>filterBy({role:e.target.value as UserRole | ''})}
+                options={[{value:'',label:'Barcha rollar'}, ...Object.entries(userRoles).map(([value,label])=>({value,label}))]} />
+              <Select label="Usta profili" value={filters.hasMasterProfile} onChange={e=>filterBy({hasMasterProfile:e.target.value})}
+                options={[{value:'',label:'Barchasi'},{value:'true',label:'Bor'},{value:'false',label:'Yo‘q'}]} />
+              <Select label="Hisob holati" value={filters.isActive} onChange={e=>filterBy({isActive:e.target.value})}
+                options={[{value:'',label:'Barcha holatlar'},{value:'true',label:'Faol'},{value:'false',label:'Bloklangan'}]} />
+            </div>
+          </Card>
+          {usersError ? (
+            <EmptyState title="Ro‘yxatni yuklab bo‘lmadi" action={<Button onClick={()=>void loadUsers()}>Qayta urinish</Button>} />
+          ) : loadingUsers || !users ? (
+            <Skeleton className="h-32 w-full rounded-card" />
+          ) : users.items.length === 0 ? (
             <EmptyState title="Foydalanuvchilar topilmadi" />
           ) : (
             <div className="space-y-3">
-              {aggregatedUsers.map((u) => {
+              {users.items.map((u) => {
                 const isSelf = currentAdmin?.id === u.id;
                 return (
                   <Card
@@ -668,7 +639,7 @@ export function AdminDashboardPage() {
                   >
                     <div className="space-y-1 min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-base font-bold text-slate-900">{u.fullName}</span>
+                        <span className="break-words text-base font-bold text-slate-900">{u.fullName}</span>
                         <Badge
                           variant={
                             u.role === 'ADMIN'
@@ -678,13 +649,19 @@ export function AdminDashboardPage() {
                                 : 'primary'
                           }
                         >
-                          {u.role}
+                          {userRoles[u.role]}
                         </Badge>
                         <Badge variant={u.isActive ? 'success' : 'danger'}>
                           {u.isActive ? 'Faol' : 'Bloklangan'}
                         </Badge>
                       </div>
-                      <p className="text-xs text-slate-500">{u.phone}</p>
+                      <p className="text-sm text-slate-700">{u.phone} · {u.phoneVerified ? 'Raqam tasdiqlangan' : 'Raqam tasdiqlanmagan'}</p>
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                        <span>Usta profili</span>
+                        {u.masterProfile ? <VerificationStatusBadge status={u.masterProfile.verificationStatus} /> : <span>Yo‘q</span>}
+                        <span>· {u.ordersCount} ta buyurtma</span>
+                      </div>
+                      <p className="text-xs text-slate-500">Ro‘yxatdan o‘tgan — {formatDateTime(u.createdAt)}</p>
                     </div>
 
                     {isSelf ? (
@@ -701,6 +678,13 @@ export function AdminDashboardPage() {
                   </Card>
                 );
               })}
+              {users.pagination.totalPages > 1 && (
+                <nav aria-label="Foydalanuvchilar sahifalari" className="flex items-center justify-between gap-2">
+                  <Button variant="secondary" disabled={filters.page <= 1} onClick={()=>setFilters({...filters,page:filters.page-1})}>Oldingi</Button>
+                  <span>{filters.page} / {users.pagination.totalPages}</span>
+                  <Button variant="secondary" disabled={filters.page >= users.pagination.totalPages} onClick={()=>setFilters({...filters,page:filters.page+1})}>Keyingi</Button>
+                </nav>
+              )}
             </div>
           )}
         </div>
@@ -790,7 +774,7 @@ export function AdminDashboardPage() {
         title="Usta holatini o‘zgartirish"
         description={
           verifyModal
-            ? `${verifyModal.master.user.fullName} — yangi holat: ${verifyModal.status}`
+            ? `${verifyModal.master.user.fullName} — ${actions[verifyModal.status]}`
             : undefined
         }
         footer={
@@ -810,13 +794,15 @@ export function AdminDashboardPage() {
         }
       >
         <div className="space-y-3">
+          {verifyModal?.status === 'UNBLOCKED' && <p>Usta qayta tekshiruvga yuboriladi.</p>}
           {verifyModal?.status === 'BLOCKED' && (
             <p className="rounded-control border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
               Usta bloklanganda uning "Bo‘shman" holati avtomatik ravishda o‘chiriladi.
             </p>
           )}
           <Textarea
-            label={verifyModal?.status === 'BLOCKED' ? 'Sabab (majburiy)' : 'Sabab (ixtiyoriy)'}
+            maxLength={500}
+            label={verifyModal?.status === 'BLOCKED' || verifyModal?.status === 'REJECTED' ? 'Sabab (majburiy)' : 'Sabab (ixtiyoriy)'}
             placeholder={
               verifyModal?.status === 'BLOCKED'
                 ? 'Bloklash sababini yozing...'
@@ -828,7 +814,7 @@ export function AdminDashboardPage() {
               if (e.target.value.trim()) setVerifyReasonError(undefined);
             }}
             error={verifyReasonError}
-            required={verifyModal?.status === 'BLOCKED'}
+            required={verifyModal?.status === 'BLOCKED' || verifyModal?.status === 'REJECTED'}
             rows={3}
           />
         </div>

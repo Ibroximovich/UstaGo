@@ -38,13 +38,14 @@ export const listMastersQuerySchema = z.object({
 
 export const updateMasterProfileSchema = z
   .object({
+    fullName: z.string().trim().min(2).max(120).optional(),
     avatarUrl: imageUrlSchema.nullable().optional(),
     bio: z.string().trim().max(2000, 'Bio must be at most 2000 characters').nullable().optional(),
     experienceYears: z
       .number()
       .int('Experience years must be an integer')
       .min(0, 'Experience years cannot be negative')
-      .max(70, 'Experience years must be at most 70')
+      .max(70, 'Experience years must be at most 70').nullable()
       .optional(),
     districts: z
       .array(
@@ -67,8 +68,10 @@ export const updateMasterProfileSchema = z
       .transform((ids) => Array.from(new Set(ids)))
       .optional(),
   })
+  .strict()
   .refine(
     (data) =>
+      data.fullName !== undefined ||
       data.avatarUrl !== undefined ||
       data.bio !== undefined ||
       data.experienceYears !== undefined ||
@@ -82,6 +85,10 @@ export const updateMasterProfileSchema = z
 
 export const updateMasterAvailabilitySchema = z.object({
   isAvailable: z.boolean({ required_error: 'isAvailable boolean is required' }),
+  locationLat: z.number().min(-90).max(90).optional(),
+  locationLng: z.number().min(-180).max(180).optional(),
+}).refine(data => (data.locationLat === undefined) === (data.locationLng === undefined), {
+  message: 'Kenglik va uzunlik birga yuborilishi kerak.',
 });
 
 export type ListMastersQuery = z.infer<typeof listMastersQuerySchema>;

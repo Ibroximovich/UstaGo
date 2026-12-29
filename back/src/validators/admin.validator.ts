@@ -1,4 +1,4 @@
-import { OrderStatus, VerificationStatus } from '@prisma/client';
+import { OrderStatus, UserRole, VerificationStatus } from '@prisma/client';
 import { z } from 'zod';
 
 const optionalBooleanQuerySchema = z
@@ -11,22 +11,32 @@ export const adminIdParamsSchema = z.object({
 });
 
 export const adminListMastersQuerySchema = z.object({
-  status: z.nativeEnum(VerificationStatus).optional(),
+  status: z.nativeEnum(VerificationStatus).or(z.literal('OVERDUE')).optional(),
   search: z.string().trim().min(1).max(120).optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(20),
 });
 
+export const adminListUsersQuerySchema = adminListMastersQuerySchema
+  .pick({ search: true, page: true, limit: true })
+  .extend({
+    role: z.nativeEnum(UserRole).optional(),
+    hasMasterProfile: optionalBooleanQuerySchema,
+    isActive: optionalBooleanQuerySchema,
+  });
+export type AdminListUsersQuery = z.infer<typeof adminListUsersQuerySchema>;
+
 export const verifyMasterSchema = z.object({
-  status: z.enum(['APPROVED', 'REJECTED', 'BLOCKED'], {
-    errorMap: () => ({ message: 'status must be APPROVED, REJECTED, or BLOCKED' }),
-  }),
+  status: z.enum(['APPROVED', 'REJECTED', 'BLOCKED', 'UNBLOCKED']),
+  revision: z.number().int().nonnegative(),
   reason: z
     .string()
     .trim()
     .max(500, 'Reason must be at most 500 characters')
     .nullable()
     .optional(),
+}).refine(d => !['BLOCKED','REJECTED'].includes(d.status) || !!d.reason, {
+  message: 'Rad etish va bloklash uchun sabab yozing.', path: ['reason'],
 });
 
 export const adminListOrdersQuerySchema = z.object({

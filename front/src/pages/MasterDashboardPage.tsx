@@ -1,16 +1,19 @@
+import { OfferPhoneConsent } from '@/components/OfferPhoneConsent';
+import { OrderPhotos } from '@/components/OrderPhotos';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  AlertTriangle,
   ArrowRight,
   Clock,
   MapPin,
   Phone,
   Power,
   RefreshCw,
+  Ruler,
   Send,
   Trash2,
   Users,
 } from 'lucide-react';
+import { ApplicationStatus } from '@/components/masters/ApplicationStatus';
 import { Link } from 'react-router-dom';
 import {
   Badge,
@@ -27,18 +30,18 @@ import {
   VerificationStatusBadge,
 } from '@/components/ui';
 import { useToast } from '@/context/ToastContext';
+import { useAuth } from '@/context/AuthContext';
 import { ApiError } from '@/services/api';
-import { getCategories } from '@/services/categories.service';
 import {
   getMyMasterProfile,
   updateMyAvailability,
 } from '@/services/masters.service';
 import { createOffer, getMyOffers, withdrawOffer } from '@/services/offers.service';
+import { requestLocation } from '@/services/location';
 import { getOrdersFeed } from '@/services/orders.service';
 import { cn } from '@/utils/cn';
 import { formatDateTime, formatPriceUZS, preferredTimeLabels } from '@/utils/format';
 import type {
-  Category,
   MyOfferItem,
   OrderItem,
   OwnMasterProfile,
@@ -47,13 +50,16 @@ import type {
 type TabKey = 'feed' | 'offers';
 
 export function MasterDashboardPage() {
+  const { user, refreshMe } = useAuth();
   const toast = useToast();
 
   const [tab, setTab] = useState<TabKey>('feed');
   const [profile, setProfile] = useState<OwnMasterProfile | null>(null);
-  const [categories, setCategories] = useState<Category[]>([]);
   const [loadingProfile, setLoadingProfile] = useState(true);
   const [togglingAvailability, setTogglingAvailability] = useState(false);
+
+  const [locating, setLocating] = useState(false);
+  const [locationMessage, setLocationMessage] = useState('');
 
   // Feed state
   const [feedDistrict, setFeedDistrict] = useState('');
@@ -80,9 +86,8 @@ export function MasterDashboardPage() {
   const loadProfile = useCallback(async () => {
     setLoadingProfile(true);
     try {
-      const [p, cats] = await Promise.all([getMyMasterProfile(), getCategories()]);
+      const p = await getMyMasterProfile();
       setProfile(p);
-      setCategories(cats);
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : 'Profilni yuklab bo‘lmadi.');
     } finally {
@@ -91,7 +96,7 @@ export function MasterDashboardPage() {
   }, [toast]);
 
   const loadFeed = useCallback(async () => {
-    if (!profile || profile.verificationStatus !== 'APPROVED') return;
+    if (!profile?.isAvailable || profile.verificationStatus !== 'APPROVED') { setFeedOrders([]); return; }
     setLoadingFeed(true);
     setFeedError(null);
     try {
@@ -135,12 +140,44 @@ export function MasterDashboardPage() {
     }
   }, [profile, tab, loadFeed, loadMyOffers]);
 
+  useEffect(() => {
+    if (profile?.verificationStatus !== 'PENDING') return;
+    const refresh = () => {
+      if (document.hidden) return;
+      void getMyMasterProfile().then(current => {
+        if (current.revision !== profile.revision) { setProfile(current); void refreshMe(); }
+      }).catch(() => {});
+    };
+    const interval = window.setInterval(refresh, 60000);
+    window.addEventListener('focus', refresh);
+    return () => { window.clearInterval(interval); window.removeEventListener('focus', refresh); };
+  }, [profile, refreshMe]);
+
+  const updateLocation = async () => {
+    if (!profile?.isAvailable || locating || togglingAvailability) return;
+    setLocating(true);
+    try {
+      const point = await requestLocation();
+      const updated = await updateMyAvailability(true, point);
+      setProfile(updated);
+      setLocationMessage(point ? 'Lokatsiya yangilandi' : 'Lokatsiya olinmadi. Xizmat tumanlaringiz ishlatiladi.');
+    } catch {
+      setLocationMessage('Lokatsiya saqlanmadi. Qayta urinib ko‘ring.');
+    } finally {
+      setLocating(false);
+    }
+  };
+
   const handleToggleAvailability = async () => {
     if (!profile || profile.verificationStatus !== 'APPROVED') return;
     setTogglingAvailability(true);
     try {
       const updated = await updateMyAvailability(!profile.isAvailable);
       setProfile(updated);
+      setLocationMessage(updated.isAvailable
+        ? '50 km ichidagi e’lonlarni ko‘rish uchun lokatsiyangizni yuboring. GPSsiz xizmat tumanlaringiz ishlatiladi.'
+        : '');
+      await refreshMe();
       toast.success(
         updated.isAvailable ? 'Holatingiz: Bo‘sh (buyurtma qabul qilasiz)' : 'Holatingiz: Band',
       );
@@ -151,7 +188,7 @@ export function MasterDashboardPage() {
     }
   };
 
-  const handleSubmitOffer = async (event: React.FormEvent) => {
+  const handleSubmitOffer = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!offerOrder) return;
     const priceNum = Number(proposedPrice);
@@ -167,6 +204,7 @@ export function MasterDashboardPage() {
     setSubmittingOffer(true);
     try {
       await createOffer(offerOrder.id, {
+        sharePhone: new FormData(event.currentTarget).has('sharePhone'),
         proposedPrice: priceNum,
         estimatedArrival: estimatedArrival.trim(),
         ...(offerComment.trim() ? { comment: offerComment.trim() } : {}),
@@ -221,6 +259,7 @@ export function MasterDashboardPage() {
               Usta kabineti
             </h1>
             {profile && <VerificationStatusBadge status={profile.verificationStatus} />}
+            {isApproved && <span className="text-sm">{profile?.isAvailable ? 'Hozir bo‘sh' : 'Hozir band'}</span>}
           </div>
           <p className="text-sm text-slate-600">
             Yangi e’lonlarga taklif yuboring va holatingizni boshqaring
@@ -230,12 +269,12 @@ export function MasterDashboardPage() {
         <div className="flex flex-wrap items-center gap-2">
           <Button
             variant={profile?.isAvailable ? 'primary' : 'secondary'}
-            disabled={!isApproved}
+            disabled={!isApproved || locating}
             loading={togglingAvailability}
             leftIcon={<Power className="h-4 w-4" />}
             onClick={() => void handleToggleAvailability()}
           >
-            {profile?.isAvailable ? 'Bo‘shman' : 'Bandman'}
+            {profile?.isAvailable ? 'Bandman' : 'Bo‘shman'}
           </Button>
           <Link to="/master/profile">
             <Button variant="secondary">Profilni tahrirlash</Button>
@@ -243,26 +282,32 @@ export function MasterDashboardPage() {
         </div>
       </Card>
 
-      {/* Non-approved warning banner */}
-      {profile && !isApproved && (
-        <div
-          role="alert"
-          className="flex items-start gap-3 rounded-card border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"
-        >
-          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
-          <div className="space-y-1">
-            <p className="font-bold">
-              {profile.verificationStatus === 'PENDING' && 'Profilingiz administrator tekshiruvida'}
-              {profile.verificationStatus === 'REJECTED' && 'Profilingiz rad etilgan'}
-              {profile.verificationStatus === 'BLOCKED' && 'Profilingiz bloklangan'}
-            </p>
-            <p className="text-amber-800">
-              Buyurtmalar lentasini ko‘rish, taklif yuborish va "Bo‘shman/Bandman" holatini
-              o‘zgartirish faqat tasdiqlangan ustalar uchun ochiq.
-            </p>
-          </div>
-        </div>
+      {isApproved && profile?.isAvailable && (
+        <Card padding="sm" className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <p role="status" className="text-sm text-slate-600">
+            {locationMessage || 'Yaqin atrofdagi e’lonlar uchun lokatsiyangizni yangilang.'}
+          </p>
+          <Button variant="secondary" className="shrink-0" leftIcon={<MapPin size={17} />}
+            loading={locating} disabled={togglingAvailability} onClick={() => void updateLocation()}>
+            Lokatsiyani yangilash
+          </Button>
+        </Card>
       )}
+
+      {profile && <>
+        <ApplicationStatus profile={profile} />
+        <Card className="space-y-3">
+          <h2 className="font-bold">Ish natijalari</h2>
+          <div className="grid grid-cols-3 gap-2 text-sm">
+            {[[profile.ratingAvg.toFixed(1), 'Reyting'], [profile.ratingCount, 'Baholar'], [profile.completedCount, 'Bajarilgan ishlar']].map(([value,label]) =>
+              <div key={label} className="rounded-xl bg-slate-50 p-2"><strong className="block text-xl">{value}</strong>{label}</div>)}
+          </div>
+          <details><summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold">Mijozlar izohlari</summary>
+            {(profile.reviews ?? []).filter(r => r.comment).map(r => <p key={r.id} className="break-words py-2 text-sm">{r.client.fullName} · {r.rating}/5 — {r.comment}</p>)}
+            {!profile.reviews?.some(r=>r.comment) && <p className="text-sm text-slate-500">Hozircha izohlar yo‘q.</p>}
+          </details>
+        </Card>
+      </>}
 
       {/* Tabs */}
       <div className="flex gap-2 border-b border-slate-200 pb-3">
@@ -276,7 +321,7 @@ export function MasterDashboardPage() {
               : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50',
           )}
         >
-          Yangi e’lonlar (Feed)
+          Yangi e’lonlar
         </button>
         <button
           type="button"
@@ -302,7 +347,7 @@ export function MasterDashboardPage() {
               onChange={(e) => setFeedCategoryId(e.target.value)}
               options={[
                 { value: '', label: 'Barcha kategoriyalarim' },
-                ...categories.map((c) => ({ value: c.id, label: c.name })),
+                ...(profile?.categories ?? []).filter(c => c.isActive !== false).map((c) => ({ value: c.id, label: c.name })),
               ]}
             />
             <Input
@@ -326,6 +371,8 @@ export function MasterDashboardPage() {
               title="Lenta hozircha yopiq"
               description="Profilingiz tasdiqlangach, kategoriyalaringizga mos yangi buyurtmalar shu yerda ko‘rinadi."
             />
+          ) : !profile?.isAvailable ? (
+            <EmptyState title="Hozir band holatidasiz" description="Yangi buyurtmalarni ko‘rish uchun «Bo‘shman» tugmasini bosing." />
           ) : loadingFeed ? (
             <div className="space-y-4">
               {Array.from({ length: 3 }).map((_, i) => (
@@ -361,6 +408,7 @@ export function MasterDashboardPage() {
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2">
                         <OrderStatusBadge status={order.status} />
+                        {order.type === 'DIRECT' && <Badge variant="primary">Shaxsiy so‘rov</Badge>}
                         <Badge variant="primary">{order.category.name}</Badge>
                       </div>
                       <span className="inline-flex items-center gap-1 text-xs font-bold text-slate-700">
@@ -372,17 +420,24 @@ export function MasterDashboardPage() {
                     <div>
                       <h3 className="text-lg font-bold text-slate-900">{order.title}</h3>
                       {order.description && (
-                        <p className="mt-1 line-clamp-2 text-sm text-slate-600">
+                        <p className="mt-1 whitespace-pre-line break-words text-sm text-slate-600">
                           {order.description}
                         </p>
                       )}
                     </div>
 
+                    <OrderPhotos orderId={order.id} images={order.images} />
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
                       <span className="inline-flex items-center gap-1">
                         <MapPin className="h-3.5 w-3.5" />
                         {order.district}
                       </span>
+                      {order.distanceKm != null && (
+                        <span className="inline-flex items-center gap-1 font-semibold text-primary-700">
+                          <Ruler className="h-3.5 w-3.5" />
+                          Sizdan taxminan {String(order.distanceKm).replace('.', ',')} km
+                        </span>
+                      )}
                       <span className="inline-flex items-center gap-1">
                         <Clock className="h-3.5 w-3.5" />
                         {preferredTimeLabels[order.preferredTime]}
@@ -404,18 +459,19 @@ export function MasterDashboardPage() {
                         </span>
                       )}
 
-                      <div className="flex gap-2">
+                      <div className="flex flex-wrap gap-2">
                         {!order.myOffer && !isFull && (
                           <Button
                             variant="accent"
                             size="sm"
                             leftIcon={<Send className="h-4 w-4" />}
                             onClick={() => setOfferOrder(order)}
+                              disabled={!user?.phoneVerifiedAt || !profile?.isAvailable}
                           >
-                            Taklif berish
+                            {order.type === 'DIRECT' ? 'Taklif yuborish' : 'Taklif berish'}
                           </Button>
                         )}
-                        {order.myOffer && (
+                        {(order.myOffer || order.type === 'DIRECT') && (
                           <Link to={`/orders/${order.id}`}>
                             <Button
                               variant="secondary"
@@ -472,6 +528,7 @@ export function MasterDashboardPage() {
                   <div className="flex flex-wrap items-center gap-2">
                     <OfferStatusBadge status={offer.status} />
                     <OrderStatusBadge status={offer.order.status} />
+                    {offer.order.type === 'DIRECT' && <Badge variant="primary">Shaxsiy so‘rov</Badge>}
                     <Badge variant="primary">{offer.order.category.name}</Badge>
                   </div>
                   <span className="text-base font-extrabold text-primary-700">
@@ -567,6 +624,7 @@ export function MasterDashboardPage() {
             onChange={(e) => setOfferComment(e.target.value)}
             rows={3}
           />
+          <OfferPhoneConsent />
         </form>
       </Modal>
 

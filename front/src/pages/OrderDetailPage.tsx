@@ -1,7 +1,9 @@
+import { WorkPanel } from '@/components/WorkPanel';
+import { OfferPhoneConsent } from '@/components/OfferPhoneConsent';
+import { OrderPhotos } from '@/components/OrderPhotos';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ArrowLeft,
-  CheckCircle2,
   Clock,
   MapPin,
   Phone,
@@ -11,7 +13,7 @@ import {
   Users,
   XCircle,
 } from 'lucide-react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   Badge,
   Button,
@@ -28,20 +30,28 @@ import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { ApiError } from '@/services/api';
 import { createOffer } from '@/services/offers.service';
-import { closeOrder, confirmMatch, getOrderById } from '@/services/orders.service';
+import { decideDirect, closeOrder, confirmMatch, getOrderById } from '@/services/orders.service';
 import { createReview } from '@/services/reviews.service';
 import { formatDateTime, formatPriceUZS, preferredTimeLabels } from '@/utils/format';
-import type { OfferSummary, OrderItem, OrderStatus } from '@/types';
+import type { DirectAction, OfferSummary, OrderItem, OrderStatus } from '@/types';
 
 const statusDescriptions: Record<OrderStatus, string> = {
   OPEN: 'E’lon faol. Tasdiqlangan ustalar taklif yuborishlari mumkin.',
-  MATCHED: 'Usta tanlangan. Telefon raqami endi faqat tanlangan ustaga ochiq.',
+  MATCHED: 'Usta tanlangan. Aloqa ma’lumotlari faqat rozilik bilan ko‘rsatiladi.',
   COMPLETED: 'Buyurtma muvaffaqiyatli yakunlangan.',
   EXPIRED: 'E’lonning amal qilish muddati tugagan.',
   CANCELLED: 'E’lon mijoz tomonidan bekor qilingan.',
 };
 
+const decisions = {
+  DECLINE: ['So‘rovni rad etish', 'Bu shaxsiy so‘rovga keyin taklif bera olmaysiz.'],
+  REJECT: ['Taklifni rad etish', 'Rad etilgan taklifni qayta qabul qilib bo‘lmaydi.'],
+  BROADCAST: ['Boshqa ustalarni qidirish', 'So‘rovingiz va rasmlaringiz mos ustalarga ko‘rinadi. Avvalgi shaxsiy taklif bekor bo‘ladi.'],
+  CANCEL: ['So‘rovni bekor qilish', 'Ushbu so‘rov yopiladi.'],
+};
+
 export function OrderDetailPage() {
+  const navigate = useNavigate();
   const { id } = useParams<{ id: string }>();
   const { user, role } = useAuth();
   const toast = useToast();
@@ -51,6 +61,11 @@ export function OrderDetailPage() {
   const [error, setError] = useState<string | null>(null);
 
   // Confirm dialogs
+  const [decision, setDecision] = useState<DirectAction | null>(() => {
+    const action = new URLSearchParams(window.location.search).get('directAction');
+    return action === 'BROADCAST' || action === 'CANCEL' ? action : null;
+  });
+  const [shareContact, setShareContact] = useState(false);
   const [matchCandidate, setMatchCandidate] = useState<OfferSummary | null>(null);
   const [closeAction, setCloseAction] = useState<'CANCELLED' | 'COMPLETED' | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
@@ -65,6 +80,7 @@ export function OrderDetailPage() {
   const [rating, setRating] = useState(5);
   const [reviewComment, setReviewComment] = useState('');
   const [submittingReview, setSubmittingReview] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
   const [reviewSubmitted, setReviewSubmitted] = useState(false);
 
   const loadOrder = useCallback(async () => {
@@ -93,8 +109,8 @@ export function OrderDetailPage() {
     if (!order || !matchCandidate) return;
     setActionLoading(true);
     try {
-      await confirmMatch(order.id, matchCandidate.id);
-      toast.success('Usta tanlandi! Telefon raqamingiz unga ochildi.');
+      await confirmMatch(order.id, matchCandidate.id, shareContact);
+      toast.success('Usta tanlandi!');
       setMatchCandidate(null);
       await loadOrder();
     } catch (err) {
@@ -108,7 +124,8 @@ export function OrderDetailPage() {
     if (!order || !closeAction) return;
     setActionLoading(true);
     try {
-      await closeOrder(order.id, closeAction);
+      await closeOrder(order.id, closeAction, !!order.objectedAt);
+      if (closeAction === 'COMPLETED') setReviewOpen(true);
       toast.success(
         closeAction === 'COMPLETED'
           ? 'Buyurtma yakunlandi! Endi ustaga baho berishingiz mumkin.'
@@ -118,12 +135,13 @@ export function OrderDetailPage() {
       await loadOrder();
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : 'Holatni o‘zgartirishda xatolik.');
+      if (err instanceof ApiError && err.status === 409) { setCloseAction(null); await loadOrder(); }
     } finally {
       setActionLoading(false);
     }
   };
 
-  const handleCreateOffer = async (event: React.FormEvent) => {
+  const handleCreateOffer = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!order) return;
     const priceNum = Number(proposedPrice);
@@ -139,6 +157,7 @@ export function OrderDetailPage() {
     setSubmittingOffer(true);
     try {
       await createOffer(order.id, {
+        sharePhone: new FormData(event.currentTarget).has('sharePhone'),
         proposedPrice: priceNum,
         estimatedArrival: estimatedArrival.trim(),
         ...(offerComment.trim() ? { comment: offerComment.trim() } : {}),
@@ -216,9 +235,33 @@ export function OrderDetailPage() {
     );
   }
 
-  const isClientOwner = role === 'CLIENT' && order.clientId === user?.id;
-  const isMaster = role === 'MASTER';
+  const isClientOwner = !!user && user.role !== 'ADMIN' && order.clientId === user.id;
+  const isMaster = !!user?.masterProfile && !isClientOwner && role !== 'ADMIN';
   const myMasterOffer = isMaster ? order.offers?.[0] ?? null : null;
+  const direct = order.type === 'DIRECT';
+  const openDirect = direct && order.status === 'OPEN';
+  const pending = order.offers?.find(offer => offer.status === 'PENDING');
+  const result = order.directResult === 'MASTER_DECLINED' ? 'Usta so‘rovni rad etdi.' :
+    order.directResult === 'CLIENT_DECLINED' ? 'Mijoz taklifni rad etdi.' :
+    order.directResult === 'WITHDRAWN' ? 'Usta taklifini qaytarib oldi.' : '';
+  const submitDecision = async () => {
+    if (!decision || !order || actionLoading) return;
+    setActionLoading(true);
+    try {
+      await decideDirect(order.id, decision, decision === 'REJECT' ? pending?.id : undefined);
+      toast.success(decision === 'BROADCAST' ? 'Umumiy qidiruv boshlandi.' :
+        decision === 'CANCEL' ? 'So‘rov bekor qilindi.' : 'Rad etildi.');
+      setDecision(null);
+      if (decision === 'DECLINE') navigate(role === 'MASTER' ? '/master/dashboard' : '/', { replace: true });
+      else await loadOrder();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Qarorni saqlab bo‘lmadi.');
+      setDecision(null);
+      await loadOrder();
+    } finally {
+      setActionLoading(false);
+    }
+  };
   const backPath =
     role === 'MASTER' ? '/master/dashboard' : role === 'ADMIN' ? '/admin' : '/orders/my';
 
@@ -235,6 +278,7 @@ export function OrderDetailPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <OrderStatusBadge status={order.status} />
+            {direct && <Badge variant="primary">Shaxsiy so‘rov</Badge>}
             <Badge variant="primary">{order.category.name}</Badge>
           </div>
           <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-700">
@@ -248,12 +292,12 @@ export function OrderDetailPage() {
             {order.title}
           </h1>
           <p className="text-xs font-medium text-slate-500">
-            {statusDescriptions[order.status]}
+            {openDirect ? result || (pending ? 'Usta taklif yubordi.' : (isMaster ? 'Mijoz aynan sizni tanladi.' : 'So‘rov faqat tanlangan ustaga yuborildi.')) : statusDescriptions[order.status]}
           </p>
         </div>
 
         {order.description && (
-          <p className="whitespace-pre-line text-sm text-slate-700 leading-relaxed">
+          <p className="whitespace-pre-line break-words text-sm text-slate-700 leading-relaxed">
             {order.description}
           </p>
         )}
@@ -292,29 +336,37 @@ export function OrderDetailPage() {
           </div>
         )}
 
-        {/* Images */}
-        {order.images && order.images.length > 0 && (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 pt-2">
-            {order.images.map((url, idx) => (
-              <a
-                key={`${url}-${idx}`}
-                href={url}
-                target="_blank"
-                rel="noreferrer"
-                className="aspect-square overflow-hidden rounded-xl border border-slate-200 bg-slate-100"
-              >
-                <img
-                  src={url}
-                  alt={`E’lon rasmi ${idx + 1}`}
-                  className="h-full w-full object-cover"
-                />
-              </a>
-            ))}
-          </div>
+        {isMaster && order.client?.phone && order.locationLat != null && order.locationLng != null && (
+          <p className="break-words text-sm font-medium text-slate-700">
+            Mijoz lokatsiyasi · {order.locationLat}, {order.locationLng}
+          </p>
+        )}
+        {isClientOwner && order.selectedMasterPhone && (
+          <a className="flex min-h-11 flex-wrap items-center gap-2 rounded-xl bg-emerald-50 p-3 font-semibold text-emerald-900"
+            href={`tel:${order.selectedMasterPhone}`}>
+            <Phone size={18} /> Usta bilan bog‘lanish · {order.selectedMasterPhone}
+          </a>
         )}
 
+        <OrderPhotos orderId={order.id} images={order.images} detail />
+
         {/* Client lifecycle buttons */}
-        {isClientOwner && (order.status === 'OPEN' || order.status === 'MATCHED') && (
+        {isClientOwner && openDirect && (
+          <div className="space-y-3 border-t border-slate-100 pt-4">
+            {!result && !pending && new URLSearchParams(window.location.search).get('directAction') === 'WAIT' &&
+              <p role="status" className="text-sm font-semibold text-primary-700">Kutish davom etadi. So‘rov boshqa ustalarga yuborilmaydi.</p>}
+            <p className="text-sm text-slate-600">{result ? 'Boshqa ustalarni ham qidiramizmi?' :
+              pending ? 'Taklifni quyida ko‘rib chiqing yoki boshqa ustalarni qidiring.' : 'Usta javobini kutyapmiz. Xohlasangiz, umumiy qidiruvni boshlashingiz mumkin.'}</p>
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+              <Button variant="secondary" onClick={() => setDecision('BROADCAST')}>Boshqa ustalarni qidirish</Button>
+              <Button variant="danger" onClick={() => setDecision('CANCEL')}>Bekor qilish</Button>
+            </div>
+          </div>
+        )}
+        {order.selectedOffer?.status === 'ACCEPTED' && (isClientOwner || isMaster) && (
+          <WorkPanel order={order} owner={isClientOwner} reload={loadOrder} close={setCloseAction} />
+        )}
+        {isClientOwner && !direct && order.status === 'OPEN' && (
           <div className="flex flex-col gap-2.5 border-t border-slate-100 pt-4 sm:flex-row sm:justify-end">
             <Button
               variant="danger"
@@ -323,15 +375,6 @@ export function OrderDetailPage() {
             >
               Bekor qilish
             </Button>
-            {order.status === 'MATCHED' && (
-              <Button
-                variant="primary"
-                leftIcon={<CheckCircle2 className="h-4 w-4" />}
-                onClick={() => setCloseAction('COMPLETED')}
-              >
-                Ish bitdi (Yakunlash)
-              </Button>
-            )}
           </div>
         )}
       </Card>
@@ -346,7 +389,7 @@ export function OrderDetailPage() {
           {!order.offers || order.offers.length === 0 ? (
             <EmptyState
               title="Hozircha takliflar yo‘q"
-              description="Tasdiqlangan ustalar e’loningizni ko‘rib, tez orada narx va vaqt taklif qilishadi."
+              description={openDirect ? result || 'Usta javobini kutyapmiz.' : 'Tasdiqlangan ustalar e’loningizni ko‘rib, tez orada narx va vaqt taklif qilishadi.'}
               className="py-8"
             />
           ) : (
@@ -391,10 +434,13 @@ export function OrderDetailPage() {
                     <Button
                       variant="accent"
                       className="shrink-0 w-full sm:w-auto"
-                      onClick={() => setMatchCandidate(offer)}
+                      onClick={() => { setShareContact(false); setMatchCandidate(offer); }}
                     >
-                      Shu ustani tanlash
+                      {direct ? 'Qabul qilish' : 'Shu ustani tanlash'}
                     </Button>
+                  )}
+                  {isClientOwner && openDirect && offer.status === 'PENDING' && (
+                    <Button variant="danger" onClick={() => setDecision('REJECT')}>Rad etish</Button>
                   )}
                 </div>
               ))}
@@ -404,15 +450,11 @@ export function OrderDetailPage() {
       )}
 
       {/* CLIENT: Review Form after COMPLETED */}
-      {isClientOwner && order.status === 'COMPLETED' && !reviewSubmitted && (
-        <Card padding="lg" className="space-y-4">
-          <div>
-            <h2 className="text-lg font-bold text-slate-900">Ustani baholang</h2>
-            <p className="text-sm text-slate-500">
-              Bahoingiz boshqa mijozlarga to‘g‘ri usta tanlashda yordam beradi.
-            </p>
-          </div>
-
+      {isClientOwner && order.status === 'COMPLETED' && !reviewSubmitted && !order.review && (
+        <div>
+          <Button fullWidth onClick={() => setReviewOpen(true)}>Ustani baholash</Button>
+          <Modal open={reviewOpen} onClose={() => { if (!submittingReview) setReviewOpen(false); }}
+            title="Ustani baholang" description="Ish sifatiga 1 dan 5 gacha baho bering.">
           <form onSubmit={handleCreateReview} className="space-y-4">
             <div className="flex items-center gap-2">
               {[1, 2, 3, 4, 5].map((value) => (
@@ -420,6 +462,7 @@ export function OrderDetailPage() {
                   key={value}
                   type="button"
                   onClick={() => setRating(value)}
+                  aria-pressed={value === rating}
                   aria-label={`${value} yulduz`}
                   className="inline-flex h-11 w-11 items-center justify-center rounded-control border border-slate-200 bg-white hover:bg-amber-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
                 >
@@ -437,15 +480,18 @@ export function OrderDetailPage() {
             <Textarea
               label="Izoh (ixtiyoriy)"
               placeholder="Ish sifati va ustalarning muomalasi haqida yozing..."
+              maxLength={1000}
               value={reviewComment}
               onChange={(e) => setReviewComment(e.target.value)}
             />
 
-            <Button type="submit" variant="primary" loading={submittingReview}>
-              Bahoni yuborish
-            </Button>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <Button type="submit" variant="primary" loading={submittingReview}>Baholash</Button>
+              <Button type="button" variant="secondary" disabled={submittingReview} onClick={() => setReviewOpen(false)}>Keyinroq</Button>
+            </div>
           </form>
-        </Card>
+          </Modal>
+        </div>
       )}
 
       {/* MASTER: My Offer or Submit Offer Form */}
@@ -470,7 +516,7 @@ export function OrderDetailPage() {
                 <p className="text-sm text-slate-600">{myMasterOffer.comment}</p>
               )}
             </div>
-          ) : order.status === 'OPEN' && order.offersCount < order.maxOffers ? (
+          ) : user?.phoneVerifiedAt && user.masterProfile?.isAvailable && order.status === 'OPEN' && order.offersCount < order.maxOffers ? (
             <form onSubmit={handleCreateOffer} className="space-y-4">
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Input
@@ -495,9 +541,12 @@ export function OrderDetailPage() {
                 onChange={(e) => setOfferComment(e.target.value)}
                 rows={3}
               />
+              <OfferPhoneConsent />
               <Button type="submit" variant="accent" size="lg" fullWidth loading={submittingOffer}>
                 Taklif yuborish
               </Button>
+              {openDirect && <Button type="button" variant="secondary" fullWidth
+                onClick={() => setDecision('DECLINE')}>Rad etish</Button>}
             </form>
           ) : (
             <EmptyState
@@ -509,12 +558,24 @@ export function OrderDetailPage() {
         </Card>
       )}
 
+      {openDirect && decision && (decision === 'DECLINE' ? isMaster : isClientOwner) && (
+        <Modal open onClose={() => { if (!actionLoading) setDecision(null); }}
+          title={decisions[decision][0]} description={decisions[decision][1]}
+          footer={<>
+            <Button fullWidth variant="secondary" disabled={actionLoading} onClick={() => setDecision(null)}>Ortga</Button>
+            <Button fullWidth variant={decision === 'BROADCAST' ? 'accent' : 'danger'}
+              loading={actionLoading} onClick={() => void submitDecision()}>Tasdiqlash</Button>
+          </>}>
+          <p className="text-sm font-semibold">{order.title}</p>
+        </Modal>
+      )}
+
       {/* Confirm Match Modal */}
       <Modal
         open={Boolean(matchCandidate)}
         onClose={() => setMatchCandidate(null)}
         title="Ustani tanlashni tasdiqlang"
-        description="Ushbu usta qabul qilinadi va qolgan takliflar avtomatik rad etiladi."
+        description={direct ? 'Ustaning narxi va kelish vaqtini tasdiqlang.' : 'Ushbu usta qabul qilinadi va qolgan takliflar avtomatik rad etiladi.'}
         footer={
           <>
             <Button variant="secondary" fullWidth onClick={() => setMatchCandidate(null)}>
@@ -542,6 +603,11 @@ export function OrderDetailPage() {
             <p>
               Kelish vaqti: <strong>{matchCandidate.estimatedArrival}</strong>
             </p>
+            <label className="flex min-h-11 cursor-pointer items-start gap-3 border-t border-slate-200 pt-3">
+              <input type="checkbox" name="shareContact" checked={shareContact} disabled={actionLoading}
+                onChange={event => setShareContact(event.target.checked)} className="h-5 w-5 shrink-0 accent-primary-600" />
+              <span>Ish davomida telefon raqamimni{order.locationLat != null ? ' va aniq lokatsiyamni' : ''} faqat tanlangan ustaga ko‘rsatishga roziman.</span>
+            </label>
           </div>
         )}
       </Modal>

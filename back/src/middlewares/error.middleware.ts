@@ -72,7 +72,7 @@ export function errorHandler(
       message = 'Fayl hajmi ruxsat etilgan limitdan katta.';
     } else if (err.code === 'LIMIT_FILE_COUNT') {
       code = 'TOO_MANY_FILES';
-      message = 'Bir vaqtda ko‘pi bilan 10 ta rasm yuklash mumkin.';
+      message = 'Rasmlar soni ruxsat etilgan limitdan oshdi.';
     } else {
       code = `UPLOAD_${err.code}`;
       message = 'Fayl yuklashda xatolik yuz berdi.';

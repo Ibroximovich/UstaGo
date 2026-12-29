@@ -1,3 +1,4 @@
+import { orderProblems } from '../config/orderProblems';
 import { prisma } from '../config/prisma';
 import { AppError } from '../utils/appError';
 import { CreateCategoryInput } from '../validators/category.validator';
@@ -13,11 +14,12 @@ const categorySelect = {
 } as const;
 
 export async function listActiveCategories() {
-  return prisma.category.findMany({
+  const categories = await prisma.category.findMany({
     where: { isActive: true },
     select: categorySelect,
     orderBy: { name: 'asc' },
   });
+  return categories.map(category => ({ ...category, problems: orderProblems(category.slug) }));
 }
 
 export async function createCategory(input: CreateCategoryInput) {

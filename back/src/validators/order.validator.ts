@@ -1,14 +1,9 @@
-import { OrderStatus, PreferredTime } from '@prisma/client';
+import { ComplaintReason, OrderStatus, PreferredTime } from '@prisma/client';
 import { z } from 'zod';
 
-const imageUrlSchema = z
-  .string()
-  .trim()
-  .url('Each image must be a valid URL')
-  .max(500, 'Image URL must be at most 500 characters')
-  .refine((url) => url.startsWith('http://') || url.startsWith('https://'), {
-    message: 'Image URL must start with http:// or https://',
-  });
+// Multipart fields arrive as strings. Null and empty values are not zero coordinates.
+const coordinate = (max: number) => z.union([z.number(), z.string().trim().min(1)])
+  .pipe(z.coerce.number().min(-max).max(max)).optional();
 
 const MAX_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
@@ -18,25 +13,21 @@ export const orderIdParamsSchema = z.object({
 
 export const createOrderSchema = z
   .object({
+    type: z.enum(['BROADCAST','DIRECT']).default('BROADCAST'),
+    targetMasterId: z.string().uuid().optional(),
     categoryId: z.string().uuid('Invalid categoryId'),
-    title: z
-      .string({ required_error: 'Title is required' })
-      .trim()
-      .min(3, 'Title must be at least 3 characters')
-      .max(180, 'Title must be at most 180 characters'),
-    description: z
-      .string({ required_error: 'Description is required' })
-      .trim()
-      .min(10, 'Description must be at least 10 characters')
-      .max(3000, 'Description must be at most 3000 characters'),
-    images: z.array(imageUrlSchema).max(10, 'At most 10 images are allowed').default([]),
+    requestId: z.string().uuid().optional(),
+    title: z.string().trim().min(1, 'Muammoni tanlang.').max(180),
+    description: z.string().trim().max(1000, 'Tavsif 1000 belgidan oshmasin.').default(''),
+    // Only multipart file bytes can create an attachment, never a URL or another order's ID.
+    images: z.array(z.never()).max(0).optional(),
     district: z
       .string({ required_error: 'District is required' })
       .trim()
       .min(2, 'District must be at least 2 characters')
       .max(100, 'District must be at most 100 characters'),
-    locationLat: z.coerce.number().min(-90).max(90).optional(),
-    locationLng: z.coerce.number().min(-180).max(180).optional(),
+    locationLat: coordinate(90),
+    locationLng: coordinate(180),
     preferredTime: z.nativeEnum(PreferredTime).default(PreferredTime.TODAY),
     expiresInHours: z.coerce
       .number()
@@ -48,6 +39,9 @@ export const createOrderSchema = z
       .datetime({ message: 'expiresAt must be a valid ISO datetime string' })
       .optional(),
   })
+  .strict()
+  .refine(data => data.type === 'DIRECT' ? !!data.targetMasterId && !!data.requestId : !data.targetMasterId,
+    'Shaxsiy so‘rov uchun usta va so‘rov identifikatori kerak.')
   .refine(
     (data) =>
       (data.locationLat === undefined && data.locationLng === undefined) ||
@@ -83,13 +77,33 @@ export const orderFeedQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(50).default(12),
 });
 
+export const directActionSchema = z.object({
+  action: z.enum(['DECLINE', 'REJECT', 'BROADCAST', 'CANCEL']),
+  offerId: z.string().uuid().optional(),
+}).strict().refine(data => (data.action === 'REJECT') === !!data.offerId, 'Taklifni tekshiring.');
+export type DirectAction = z.infer<typeof directActionSchema>;
+
+export const workActionSchema = z.object({
+  action: z.enum(['REQUEST','OBJECT','CONTINUE','NO_SHOW','UNABLE','RESTART']),
+}).strict();
+
+export const complaintSchema = z.object({
+  reason: z.nativeEnum(ComplaintReason),
+  comment: z.string().trim().max(500).optional(),
+}).strict();
+
+export type WorkAction = z.infer<typeof workActionSchema>['action'];
+export type ComplaintInput = z.infer<typeof complaintSchema>;
+
 export const closeOrderSchema = z.object({
+  afterObjection: z.boolean().default(false),
   status: z.enum(['CANCELLED', 'COMPLETED'], {
     errorMap: () => ({ message: 'status must be either CANCELLED or COMPLETED' }),
   }),
 });
 
 export const confirmMatchSchema = z.object({
+  shareContact: z.boolean().default(false),
   offerId: z.string().uuid('Invalid offerId'),
 });
 

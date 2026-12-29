@@ -1,12 +1,13 @@
 import { api } from './api';
 import type {
   AdminMasterItem,
-  AdminOrderItem,
+  AdminOrderItem, ComplaintItem,
   AdminStats,
   AdminUserStatusResponse,
+  AdminUserItem,
   OrderStatus,
   PaginatedResult,
-  VerificationStatus,
+  VerificationStatus, Decision,
 } from '@/types';
 
 export async function getAdminStats(): Promise<AdminStats> {
@@ -15,7 +16,7 @@ export async function getAdminStats(): Promise<AdminStats> {
 }
 
 export async function getAdminMasters(params: {
-  status?: VerificationStatus;
+  status?: VerificationStatus | 'OVERDUE';
   search?: string;
   page?: number;
   limit?: number;
@@ -34,7 +35,7 @@ export async function getAdminMasters(params: {
 
 export async function verifyAdminMaster(
   masterId: string,
-  payload: { status: 'APPROVED' | 'REJECTED' | 'BLOCKED'; reason?: string },
+  payload: { status: Decision; revision: number; reason?: string },
 ): Promise<{
   master: Pick<
     AdminMasterItem,
@@ -52,6 +53,14 @@ export async function verifyAdminMaster(
     reason?: string;
   }>(`/admin/masters/${masterId}/verify`, payload);
   return response.data;
+}
+
+export async function getComplaints(page: number) {
+  return (await api.get<PaginatedResult<ComplaintItem>>('/admin/complaints?page=' + page)).data;
+}
+
+export async function resolveComplaint(id: string, adminNote: string) {
+  await api.patch('/admin/complaints/' + id + '/resolve', { adminNote });
 }
 
 export async function getAdminOrders(params: {
@@ -75,6 +84,22 @@ export async function getAdminOrders(params: {
   const response = await api.get<PaginatedResult<AdminOrderItem>>(
     `/admin/orders${query ? `?${query}` : ''}`,
   );
+  return response.data;
+}
+
+export async function getAdminUsers(params: {
+  role?: AdminUserItem['role'];
+  search?: string;
+  hasMasterProfile?: boolean;
+  isActive?: boolean;
+  page: number;
+  limit: number;
+}): Promise<PaginatedResult<AdminUserItem>> {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== '') query.set(key, String(value));
+  }
+  const response = await api.get<PaginatedResult<AdminUserItem>>(`/admin/users?${query}`);
   return response.data;
 }
 

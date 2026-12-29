@@ -7,7 +7,7 @@ export interface VerifiedTelegramUser {
   username?: string;
 }
 
-const MAX_AUTH_AGE_SECONDS = 24 * 60 * 60; // 24 hours
+const MAX_AUTH_AGE_SECONDS = 10 * 60;
 
 /**
  * Verifies Telegram Mini App WebApp.initData using HMAC-SHA256
@@ -23,14 +23,15 @@ export function verifyTelegramInitData(
 
   const params = new URLSearchParams(initData);
   const providedHash = params.get('hash');
-  if (!providedHash) {
+  if (!providedHash || !/^[a-f0-9]{64}$/i.test(providedHash) ||
+      new Set(params.keys()).size !== Array.from(params.keys()).length) {
     return null;
   }
 
   params.delete('hash');
 
   const dataCheckString = Array.from(params.entries())
-    .sort(([a], [b]) => a.localeCompare(b))
+    .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
     .map(([key, value]) => `${key}=${value}`)
     .join('\n');
 
@@ -52,7 +53,8 @@ export function verifyTelegramInitData(
   const authDateRaw = params.get('auth_date');
   const authDate = authDateRaw ? Number(authDateRaw) : 0;
   const nowSeconds = Math.floor(Date.now() / 1000);
-  if (!authDate || nowSeconds - authDate > MAX_AUTH_AGE_SECONDS) {
+  if (!Number.isSafeInteger(authDate) || authDate > nowSeconds + 30 ||
+      nowSeconds - authDate > MAX_AUTH_AGE_SECONDS) {
     return null;
   }
 
@@ -63,7 +65,7 @@ export function verifyTelegramInitData(
 
   try {
     const parsed = JSON.parse(rawUser) as Partial<VerifiedTelegramUser>;
-    if (typeof parsed.id !== 'number') {
+    if (typeof parsed.id !== 'number' || !Number.isSafeInteger(parsed.id) || parsed.id <= 0) {
       return null;
     }
     return parsed as VerifiedTelegramUser;

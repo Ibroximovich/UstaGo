@@ -5,9 +5,20 @@ import { asyncHandler } from '../utils/asyncHandler';
 import {
   AdminListMastersQuery,
   AdminListOrdersQuery,
+  AdminListUsersQuery,
   UpdateUserStatusInput,
   VerifyMasterInput,
 } from '../validators/admin.validator';
+
+export const listComplaints = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+  res.json({ success: true, data: await adminService.listComplaints(Number(req.query.page)) });
+});
+
+export const resolveComplaint = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+  if (!req.user) throw AppError.unauthorized();
+  await adminService.resolveComplaint(req.params.id, req.user.id, req.body.adminNote);
+  res.json({ success: true, data: { id: req.params.id } });
+});
 
 export const listMasters = asyncHandler(async (req: Request, res: Response): Promise<void> => {
   const result = await adminService.listMasters(req.query as unknown as AdminListMastersQuery);
@@ -19,11 +30,11 @@ export const listMasters = asyncHandler(async (req: Request, res: Response): Pro
 });
 
 export const verifyMaster = asyncHandler(async (req: Request, res: Response): Promise<void> => {
-  const result = await adminService.verifyMaster(req.params.id, req.body as VerifyMasterInput);
+  const result = await adminService.verifyMaster(req.params.id, req.body as VerifyMasterInput, req.user!.id);
 
   res.status(200).json({
     success: true,
-    message: `Master verification status updated to ${result.master.verificationStatus}`,
+    message: 'Ariza holati yangilandi.',
     data: result,
   });
 });
@@ -35,6 +46,11 @@ export const listOrders = asyncHandler(async (req: Request, res: Response): Prom
     success: true,
     data: result,
   });
+});
+
+export const listUsers = asyncHandler(async (req: Request, res: Response) => {
+  const data = await adminService.listUsers(req.query as unknown as AdminListUsersQuery);
+  res.json({ success: true, data });
 });
 
 export const updateUserStatus = asyncHandler(async (req: Request, res: Response): Promise<void> => {

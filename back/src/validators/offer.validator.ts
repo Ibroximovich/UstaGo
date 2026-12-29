@@ -10,6 +10,7 @@ export const offerIdParamsSchema = z.object({
 });
 
 export const createOfferSchema = z.object({
+  sharePhone: z.boolean().default(false),
   proposedPrice: z.coerce
     .number({ required_error: 'proposedPrice is required' })
     .positive('proposedPrice must be greater than 0')

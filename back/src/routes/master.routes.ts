@@ -1,7 +1,7 @@
 import { UserRole } from '@prisma/client';
 import { Router } from 'express';
 import * as masterController from '../controllers/master.controller';
-import { authMiddleware, roleGuard } from '../middlewares/auth.middleware';
+import { authMiddleware, roleGuard, requireVerifiedPhone } from '../middlewares/auth.middleware';
 import { validate } from '../middlewares/validate.middleware';
 import {
   listMastersQuerySchema,
@@ -14,6 +14,7 @@ const router = Router();
 
 // Authenticated MASTER self-management routes (must be registered before /:id)
 router.get('/me/profile', authMiddleware, roleGuard(UserRole.MASTER), masterController.getMyProfile);
+router.post('/me/submit', authMiddleware, roleGuard(UserRole.MASTER), requireVerifiedPhone, masterController.submit);
 router.patch(
   '/me/profile',
   authMiddleware,
@@ -25,7 +26,7 @@ router.patch(
   '/me/availability',
   authMiddleware,
   roleGuard(UserRole.MASTER),
-  validate(updateMasterAvailabilitySchema),
+  validate({ body: updateMasterAvailabilitySchema }),
   masterController.updateMyAvailability,
 );
 

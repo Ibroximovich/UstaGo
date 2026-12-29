@@ -1,3 +1,4 @@
+import type { LocationFix } from './location';
 import { api } from './api';
 import type {
   ListMastersParams,
@@ -55,9 +56,14 @@ export async function updateMyMasterProfile(
   return response.data.profile;
 }
 
-export async function updateMyAvailability(isAvailable: boolean): Promise<OwnMasterProfile> {
+export async function submitApplication() {
+  await api.post('/masters/me/submit', {});
+}
+
+export async function updateMyAvailability(isAvailable: boolean, location?: LocationFix | null): Promise<OwnMasterProfile> {
   const response = await api.patch<{ profile: OwnMasterProfile }>('/masters/me/availability', {
     isAvailable,
+    ...location,
   });
   return response.data.profile;
 }

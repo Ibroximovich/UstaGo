@@ -80,14 +80,14 @@ export function AvatarFilePicker({ value, existingUrl, onSelect, onRemove }: Ava
           )}
         >
           <Camera className="h-4 w-4 text-primary-600" />
-          <span>{displayUrl ? 'Boshqa rasm tanlash' : 'Avatar yuklash'}</span>
+          <span>{displayUrl ? 'Boshqa rasm tanlash' : 'Rasm tanlash'}</span>
         </button>
 
         {displayUrl && (
           <button
             type="button"
             onClick={onRemove}
-            aria-label="Avatarni o‘chirish"
+            aria-label="Profil rasmini o‘chirish"
             className={cn(
               'inline-flex min-h-[44px] items-center gap-1.5 rounded-control border border-rose-200 bg-rose-50 px-3.5 text-sm font-semibold text-rose-700 transition-colors',
               'hover:bg-rose-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500',
@@ -102,9 +102,27 @@ export function AvatarFilePicker({ value, existingUrl, onSelect, onRemove }: Ava
   );
 }
 
+export function ReplaceImage({ select }: { select: (file: File) => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  return <>
+    <input className="sr-only" ref={input} type="file" accept="image/*" aria-label="Yangi rasm tanlash"
+      onChange={event => {
+        const file = event.target.files?.[0];
+        if (file) select(file);
+        event.target.value = '';
+      }} />
+    <button type="button" onClick={()=>input.current?.click()}
+      className="absolute inset-x-0 bottom-0 flex min-h-11 items-center justify-center bg-slate-900/75 text-sm font-semibold text-white">
+      Almashtirish
+    </button>
+  </>;
+}
+
 interface PortfolioPickerProps {
   items: SelectedImageFile[];
   onAddFiles: (files: File[]) => void;
+  onReplace?: (id: string, file: File) => void;
+  order?: boolean;
   onRemove: (id: string) => void;
   maxFiles?: number;
 }
@@ -112,11 +130,14 @@ interface PortfolioPickerProps {
 export function PortfolioFilePicker({
   items,
   onAddFiles,
+  onReplace,
   onRemove,
   maxFiles = 10,
+  order = false,
 }: PortfolioPickerProps) {
   const inputRef = useRef<HTMLInputElement>(null);
 
+  const camera = useRef<HTMLInputElement>(null);
   const handleChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const fileList = event.target.files ? Array.from(event.target.files) : [];
     if (fileList.length > 0) {
@@ -130,12 +151,26 @@ export function PortfolioFilePicker({
       <input
         ref={inputRef}
         type="file"
-        accept="image/*"
+        accept={order ? 'image/jpeg,image/png,image/webp' : 'image/*'}
+        aria-label="Galereyadan rasmlar tanlash"
         multiple
         className="sr-only"
         onChange={handleChange}
       />
 
+      {order ? (
+        <div className="grid grid-cols-2 gap-2">
+          <input ref={camera} type="file" accept="image/jpeg,image/png,image/webp"
+            capture="environment" aria-label="Suratga olish" className="sr-only" onChange={handleChange} />
+          {([[camera, Camera, 'Kamera'], [inputRef, ImagePlus, 'Galereya']] as const).map(([ref, Icon, label]) => (
+            <button key={label} type="button" onClick={() => ref.current?.click()}
+              disabled={items.length >= maxFiles}
+              className="flex min-h-14 items-center justify-center gap-2 rounded-xl border border-dashed border-primary-300 bg-primary-50/50 text-sm font-semibold text-primary-800 hover:bg-primary-50 disabled:opacity-50">
+              <Icon size={19} />{label}
+            </button>
+          ))}
+        </div>
+      ) : (
       <button
         type="button"
         onClick={() => inputRef.current?.click()}
@@ -154,9 +189,10 @@ export function PortfolioFilePicker({
           JPG, PNG, WebP • Har biri 5 MB gacha ({items.length} / {maxFiles})
         </span>
       </button>
+      )}
 
       {items.length > 0 && (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <div className={order ? 'grid grid-cols-3 gap-2 sm:grid-cols-5' : 'grid grid-cols-2 gap-3 sm:grid-cols-3'}>
           {items.map((item) => (
             <div
               key={item.id}
@@ -171,13 +207,11 @@ export function PortfolioFilePicker({
                 type="button"
                 onClick={() => onRemove(item.id)}
                 aria-label={`${item.file.name} rasmini o‘chirish`}
-                className="absolute right-2 top-2 inline-flex h-9 w-9 items-center justify-center rounded-full bg-slate-900/70 text-white backdrop-blur-sm transition-colors hover:bg-rose-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                className="absolute right-2 top-2 inline-flex h-11 w-11 items-center justify-center rounded-full bg-slate-900/70 text-white backdrop-blur-sm transition-colors hover:bg-rose-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
               >
                 <Trash2 className="h-4 w-4" />
               </button>
-              <div className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-slate-900/70 to-transparent px-2.5 pb-1.5 pt-4 text-[11px] font-medium text-white">
-                {item.file.name}
-              </div>
+              {onReplace && <ReplaceImage select={file => onReplace(item.id,file)} />}
             </div>
           ))}
         </div>

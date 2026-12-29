@@ -2,19 +2,22 @@ import React from 'react';
 import { ShieldAlert } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
+import { VerifyPhone } from './AccountEntry';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import type { UserRole } from '@/types';
 
 interface RoleGuardProps {
   allowedRoles: UserRole[];
+  verifyPhone?: boolean;
   children: React.ReactNode;
 }
 
-export function RoleGuard({ allowedRoles, children }: RoleGuardProps) {
-  const { role } = useAuth();
+export function RoleGuard({ allowedRoles, children, verifyPhone }: RoleGuardProps) {
+  const { role, user } = useAuth();
+  const clientAccess = user && user.role !== 'ADMIN' && allowedRoles.includes('CLIENT');
 
-  if (!role || !allowedRoles.includes(role)) {
+  if (!role || (!clientAccess && !allowedRoles.includes(role))) {
     return (
       <div className="mx-auto w-full max-w-xl px-4 py-16">
         <EmptyState
@@ -31,5 +34,6 @@ export function RoleGuard({ allowedRoles, children }: RoleGuardProps) {
     );
   }
 
+  if (verifyPhone && !user?.phoneVerifiedAt) return <VerifyPhone />;
   return <>{children}</>;
 }

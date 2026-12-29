@@ -4,7 +4,10 @@ import { env } from './config/env';
 import { prisma } from './config/prisma';
 import { startOrderExpiryScheduler } from './utils/orderExpiry';
 
+import { startModerationWorker } from './services/moderationNotice.service';
+
 const app = createApp();
+const stopModeration = startModerationWorker();
 const server = http.createServer(app);
 let stopOrderExpiryScheduler: (() => void) | null = null;
 
@@ -20,6 +23,7 @@ async function startServer(): Promise<void> {
 
 async function shutdown(signal: string): Promise<void> {
   console.log(`\n[UstaTop Backend] Received ${signal}. Shutting down gracefully...`);
+  stopModeration();
   if (stopOrderExpiryScheduler) {
     stopOrderExpiryScheduler();
     stopOrderExpiryScheduler = null;

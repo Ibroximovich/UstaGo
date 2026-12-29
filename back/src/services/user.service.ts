@@ -3,6 +3,8 @@ import { prisma } from '../config/prisma';
 import { AppError } from '../utils/appError';
 import { UpdateMyUserInput } from '../validators/user.validator';
 
+import { applyProfileEdit } from './master.service';
+
 const userProfileSelect = {
   id: true,
   fullName: true,
@@ -10,6 +12,9 @@ const userProfileSelect = {
   avatarUrl: true,
   role: true,
   telegramId: true,
+  phoneVerifiedAt: true,
+  phoneVerificationMethod: true,
+  preferredMode: true,
   isActive: true,
   createdAt: true,
   updatedAt: true,
@@ -23,6 +28,9 @@ const userProfileSelect = {
       portfolioImages: true,
       isAvailable: true,
       verificationStatus: true,
+      moderationReason: true,
+      submittedAt: true,
+      revision: true,
       ratingAvg: true,
       ratingCount: true,
       createdAt: true,
@@ -44,23 +52,15 @@ const userProfileSelect = {
 } satisfies Prisma.UserSelect;
 
 export async function updateMyUserProfile(userId: string, input: UpdateMyUserInput) {
-  const existing = await prisma.user.findUnique({
-    where: { id: userId },
-    select: { id: true },
-  });
-
-  if (!existing) {
-    throw AppError.notFound('User not found', 'USER_NOT_FOUND');
-  }
-
-  const updateData: Prisma.UserUpdateInput = {};
-  if (input.fullName !== undefined) updateData.fullName = input.fullName;
-  if (input.avatarUrl !== undefined) updateData.avatarUrl = input.avatarUrl;
-
-  const updated = await prisma.user.update({
-    where: { id: userId },
-    data: updateData,
-    select: userProfileSelect,
+  const updated = await prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM users WHERE id=${userId}::uuid FOR UPDATE`;
+    const existing = await tx.user.findUnique({ where: { id: userId }, select: { masterProfile: { select: { id: true } } } });
+    if (!existing) throw AppError.notFound('Hisob topilmadi.', 'USER_NOT_FOUND');
+    if (existing.masterProfile) {
+      await applyProfileEdit(tx, userId, input);
+      return tx.user.findUniqueOrThrow({ where: { id: userId }, select: userProfileSelect });
+    }
+    return tx.user.update({ where: { id: userId }, data: input, select: userProfileSelect });
   });
 
   return {

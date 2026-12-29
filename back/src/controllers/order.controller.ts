@@ -1,4 +1,6 @@
 import { Request, Response } from 'express';
+import { getOrderPhoto } from '../services/orderPhoto.service';
+import * as workService from '../services/work.service';
 import * as orderService from '../services/order.service';
 import { AppError } from '../utils/appError';
 import { asyncHandler } from '../utils/asyncHandler';
@@ -15,13 +17,19 @@ export const createOrder = asyncHandler(async (req: Request, res: Response): Pro
     throw AppError.unauthorized('Authentication required', 'UNAUTHORIZED');
   }
 
-  const order = await orderService.createOrder(req.user.id, req.body as CreateOrderInput);
+  const order = await orderService.createOrder(req.user.id, req.body as CreateOrderInput, req.files as Express.Multer.File[] | undefined);
 
   res.status(201).json({
     success: true,
-    message: 'Order created successfully',
+    message: 'E’lon muvaffaqiyatli joylashtirildi.',
     data: { order },
   });
+});
+
+export const orderPhoto = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+  if (!req.user) throw AppError.unauthorized();
+  const bytes = await getOrderPhoto(req.params.id, req.params.imageId, req.user);
+  res.set('Cache-Control', 'private, no-store').type('image/webp').send(bytes);
 });
 
 export const getMyOrders = asyncHandler(async (req: Request, res: Response): Promise<void> => {
@@ -61,7 +69,7 @@ export const getOrderById = asyncHandler(async (req: Request, res: Response): Pr
     throw AppError.unauthorized('Authentication required', 'UNAUTHORIZED');
   }
 
-  const order = await orderService.getOrderById(req.params.id, req.user);
+  const order = await orderService.getOrderById(req.params.id, req.user, req.query.preview === '1');
 
   res.status(200).json({
     success: true,
@@ -69,13 +77,31 @@ export const getOrderById = asyncHandler(async (req: Request, res: Response): Pr
   });
 });
 
+export const directAction = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+  if (!req.user) throw AppError.unauthorized();
+  await orderService.directAction(req.params.id, req.user.id, req.body);
+  res.json({ success: true, data: { id: req.params.id } });
+});
+
+export const workAction = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+  if (!req.user) throw AppError.unauthorized();
+  const data = await workService.workAction(req.params.id, req.user.id, req.body.action);
+  res.json({ success: true, data });
+});
+
+export const complain = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+  if (!req.user) throw AppError.unauthorized();
+  const data = await workService.complain(req.params.id, req.user.id, req.body);
+  res.status(201).json({ success: true, data });
+});
+
 export const closeOrder = asyncHandler(async (req: Request, res: Response): Promise<void> => {
   if (!req.user) {
     throw AppError.unauthorized('Authentication required', 'UNAUTHORIZED');
   }
 
-  const { status } = req.body as CloseOrderInput;
-  const order = await orderService.closeOrder(req.params.id, req.user.id, status);
+  const { status, afterObjection } = req.body as CloseOrderInput;
+  const order = await orderService.closeOrder(req.params.id, req.user.id, status, afterObjection);
 
   res.status(200).json({
     success: true,
@@ -89,8 +115,8 @@ export const confirmMatch = asyncHandler(async (req: Request, res: Response): Pr
     throw AppError.unauthorized('Authentication required', 'UNAUTHORIZED');
   }
 
-  const { offerId } = req.body as ConfirmMatchInput;
-  const order = await orderService.confirmMatch(req.params.id, req.user.id, offerId);
+  const { offerId, shareContact } = req.body as ConfirmMatchInput;
+  const order = await orderService.confirmMatch(req.params.id, req.user.id, offerId, shareContact);
 
   res.status(200).json({
     success: true,

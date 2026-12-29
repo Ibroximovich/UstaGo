@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Button, Card, Input } from '@/components/ui';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
+import { BotButton } from '@/components/auth/AccountEntry';
 import { ApiError } from '@/services/api';
 import { cn } from '@/utils/cn';
 
@@ -70,13 +71,14 @@ export function RegisterPage() {
         if (error.details && error.details.length > 0) {
           const nextErrors: { fullName?: string; phone?: string; password?: string } = {};
           for (const detail of error.details) {
-            if (detail.path === 'fullName') nextErrors.fullName = detail.message;
-            if (detail.path === 'phone') nextErrors.phone = detail.message;
-            if (detail.path === 'password') nextErrors.password = detail.message;
+            if (detail.path === 'fullName') nextErrors.fullName = 'Kiritilgan qiymatni tekshiring.';
+            if (detail.path === 'phone') nextErrors.phone = 'Kiritilgan qiymatni tekshiring.';
+            if (detail.path === 'password') nextErrors.password = 'Kiritilgan qiymatni tekshiring.';
           }
           setFieldErrors(nextErrors);
         }
-        setFormError(error.message);
+        setFormError(error.code === 'PHONE_ALREADY_EXISTS' ? 'Bu raqam bilan hisob mavjud. Hisobingizga kiring.' :
+          'Ro‘yxatdan o‘tib bo‘lmadi. Ma’lumotlarni tekshirib, qayta urinib ko‘ring.');
       } else {
         setFormError('Ro‘yxatdan o‘tishda kutilmagan xatolik yuz berdi.');
       }
@@ -96,10 +98,11 @@ export function RegisterPage() {
             Ro‘yxatdan o‘tish
           </h1>
           <p className="text-sm text-slate-500">
-            O‘zingizga mos rolni tanlang va UstaTop’ga qo‘shiling
+            Siz qanday foydalanmoqchisiz? Keyin rejimni almashtira olasiz.
           </p>
         </div>
 
+        <BotButton />
         {/* Role Selector */}
         <div className="grid grid-cols-2 gap-3" role="radiogroup" aria-label="Foydalanuvchi roli">
           <button
@@ -116,7 +119,7 @@ export function RegisterPage() {
             )}
           >
             <UserIcon className="h-5 w-5" />
-            <span className="text-sm font-bold">Mijoz</span>
+            <span className="text-sm font-bold">Mijozman</span>
             <span className="text-[11px] leading-tight opacity-80">Usta izlayapman</span>
           </button>
 
@@ -134,7 +137,7 @@ export function RegisterPage() {
             )}
           >
             <Wrench className="h-5 w-5" />
-            <span className="text-sm font-bold">Usta</span>
+            <span className="text-sm font-bold">Ustaman</span>
             <span className="text-[11px] leading-tight opacity-80">Buyurtma olaman</span>
           </button>
         </div>
@@ -189,7 +192,7 @@ export function RegisterPage() {
                 type="button"
                 onClick={() => setShowPassword((prev) => !prev)}
                 aria-label={showPassword ? 'Parolni yashirish' : 'Parolni ko‘rsatish'}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+                className="inline-flex h-11 w-11 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
               >
                 {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>

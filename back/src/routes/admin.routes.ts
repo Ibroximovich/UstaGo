@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { UserRole } from '@prisma/client';
 import { Router } from 'express';
 import * as adminController from '../controllers/admin.controller';
@@ -7,6 +8,7 @@ import {
   adminIdParamsSchema,
   adminListMastersQuerySchema,
   adminListOrdersQuerySchema,
+  adminListUsersQuerySchema,
   updateUserStatusSchema,
   verifyMasterSchema,
 } from '../validators/admin.validator';
@@ -30,6 +32,11 @@ router.get(
   validate({ query: adminListOrdersQuerySchema }),
   adminController.listOrders,
 );
+router.get('/complaints', validate({ query: z.object({ page: z.coerce.number().int().min(1).default(1) }) }),
+  adminController.listComplaints);
+router.patch('/complaints/:id/resolve', validate({ params: adminIdParamsSchema,
+  body: z.object({ adminNote: z.string().trim().min(1).max(500) }).strict() }), adminController.resolveComplaint);
+router.get('/users', validate({ query: adminListUsersQuerySchema }), adminController.listUsers);
 router.patch(
   '/users/:id/status',
   validate({ params: adminIdParamsSchema, body: updateUserStatusSchema }),

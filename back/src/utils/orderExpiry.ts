@@ -1,25 +1,34 @@
 import { OrderStatus, Prisma } from '@prisma/client';
 import { prisma } from '../config/prisma';
 
+import { processWorkDeadlines } from '../services/work.service';
+import { queueClosed } from '../services/orderNotice.service';
+import { AppError } from './appError';
+
+// A null result signals that the locked order was expired by this transaction.
+// Only raise the HTTP conflict after PostgreSQL has committed the status change.
+export async function orderTransaction<T>(work: (tx: Prisma.TransactionClient) => Promise<T | null>): Promise<T> {
+  const result = await prisma.$transaction(work);
+  if (result === null) throw AppError.conflict('Buyurtma muddati tugagan.', 'ORDER_EXPIRED');
+  return result;
+}
+
 type DbClient = typeof prisma | Prisma.TransactionClient;
 
 /**
  * Lazily marks any OPEN orders whose expiresAt has passed as EXPIRED.
  */
-export async function expireOverdueOrders(db: DbClient = prisma): Promise<number> {
-  const result = await db.order.updateMany({
-    where: {
-      status: OrderStatus.OPEN,
-      expiresAt: {
-        lte: new Date(),
-      },
-    },
-    data: {
-      status: OrderStatus.EXPIRED,
-    },
-  });
-
-  return result.count;
+export async function expireOverdueOrders(db: DbClient = prisma, id?: string): Promise<number> {
+  const expire = async (tx: Prisma.TransactionClient) => {
+    const rows = await tx.order.updateManyAndReturn({
+      where: { id, status: OrderStatus.OPEN, expiresAt: { lte: new Date() } },
+      data: { status: OrderStatus.EXPIRED },
+      select: { id: true },
+    });
+    await queueClosed(tx, rows.map(order => order.id), true);
+    return rows.length;
+  };
+  return '$transaction' in db ? db.$transaction(expire) : expire(db);
 }
 
 /**
@@ -36,6 +45,7 @@ export function startOrderExpiryScheduler(intervalMs = 60_000): () => void {
     isRunning = true;
     try {
       const expiredCount = await expireOverdueOrders();
+      await processWorkDeadlines();
       if (expiredCount > 0) {
         console.log(`[OrderExpiry] Marked ${expiredCount} overdue order(s) as EXPIRED.`);
       }

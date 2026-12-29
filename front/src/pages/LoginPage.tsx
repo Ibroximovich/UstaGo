@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Button, Card, Input } from '@/components/ui';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
+import { BotButton } from '@/components/auth/AccountEntry';
 import { ApiError } from '@/services/api';
 
 interface LocationState {
@@ -50,7 +51,9 @@ export function LoginPage() {
       navigate(redirectTo, { replace: true });
     } catch (error) {
       if (error instanceof ApiError) {
-        setFormError(error.message);
+        setFormError(error.code === 'ACCOUNT_DISABLED' ? 'Hisobingiz faol emas. Kirish cheklangan.' :
+          error.code === 'INVALID_CREDENTIALS' ? 'Telefon raqami yoki parol noto‘g‘ri.' :
+          'Kirish amalga oshmadi. Birozdan so‘ng qayta urinib ko‘ring.');
       } else {
         setFormError('Tizimga kirishda kutilmagan xatolik yuz berdi.');
       }
@@ -74,6 +77,7 @@ export function LoginPage() {
           </p>
         </div>
 
+        <BotButton />
         {formError && (
           <div
             role="alert"
@@ -111,7 +115,7 @@ export function LoginPage() {
                 type="button"
                 onClick={() => setShowPassword((prev) => !prev)}
                 aria-label={showPassword ? 'Parolni yashirish' : 'Parolni ko‘rsatish'}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+                className="inline-flex h-11 w-11 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
               >
                 {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>

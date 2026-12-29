@@ -63,7 +63,7 @@ export function clearStoredTokens(): void {
   setStoredRefreshToken(null);
 }
 
-type UnauthorizedHandler = () => void;
+type UnauthorizedHandler = (code: string) => void;
 let onUnauthorizedHandler: UnauthorizedHandler | null = null;
 
 export function registerUnauthorizedHandler(handler: UnauthorizedHandler | null): void {
@@ -115,6 +115,8 @@ async function tryRefreshAccessToken(): Promise<string | null> {
       }
 
       const json = (await response.json()) as ApiSuccessResponse<AuthPayload>;
+      // A delayed refresh must not restore a logged-out or replaced session.
+      if (getStoredRefreshToken() !== refreshToken) return null;
       setStoredToken(json.data.accessToken);
       setStoredRefreshToken(json.data.refreshToken);
       return json.data.accessToken;
@@ -152,7 +154,7 @@ export async function apiRequest<T>(
   if (!requestHeaders.has('Accept')) {
     requestHeaders.set('Accept', 'application/json');
   }
-  if (body !== undefined && !requestHeaders.has('Content-Type')) {
+  if (body !== undefined && !(body instanceof FormData) && !requestHeaders.has('Content-Type')) {
     requestHeaders.set('Content-Type', 'application/json');
   }
 
@@ -171,7 +173,7 @@ export async function apiRequest<T>(
     response = await fetch(url, {
       ...rest,
       headers: requestHeaders,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      body: body instanceof FormData ? body : JSON.stringify(body),
     });
   } catch {
     throw new ApiError(
@@ -199,6 +201,13 @@ export async function apiRequest<T>(
     }
   }
 
+  if (response.ok && requestHeaders.get('Accept') === 'image/webp') {
+    if (response.headers.get('Content-Type') !== 'image/webp') {
+      throw new ApiError('Rasmni yuklab bo‘lmadi.', response.status, 'INVALID_IMAGE');
+    }
+    return { success: true, data: await response.blob() as T };
+  }
+
   let parsed: unknown = null;
   const contentType = response.headers.get('content-type') || '';
   if (contentType.includes('application/json')) {
@@ -219,10 +228,10 @@ export async function apiRequest<T>(
         ? 'Sessiya muddati tugagan. Iltimos, qaytadan kiring.'
         : 'So‘rovni bajarishda xatolik yuz berdi.');
 
-    if (response.status === 401 && !skipAuth && !isAuthEndpoint) {
+    if ((response.status === 401 || code === 'ACCOUNT_DISABLED') && !skipAuth && !isAuthEndpoint) {
       clearStoredTokens();
       if (!suppressUnauthorizedEvent && onUnauthorizedHandler) {
-        onUnauthorizedHandler();
+        onUnauthorizedHandler(code);
       }
     }
 

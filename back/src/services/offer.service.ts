@@ -1,13 +1,20 @@
 import { OfferStatus, OrderStatus, Prisma, VerificationStatus } from '@prisma/client';
 import { prisma } from '../config/prisma';
 import { AppError } from '../utils/appError';
+import { queueDirectEnd, queueOfferSummary } from './orderNotice.service';
+import { matchesOpenOrder } from '../utils/orderMatching';
+import { expireOverdueOrders, orderTransaction } from '../utils/orderExpiry';
+import { canSeeOrderContact, contactMasterSelect } from '../utils/orderContact';
 import { CreateOfferInput, MyOffersQuery } from '../validators/offer.validator';
 
 interface LockedOrderForOffer {
   id: string;
+  client_id: string;
+  category_id: string;
   status: OrderStatus;
   expires_at: Date;
   max_offers: number;
+  target_master_id: string | null;
 }
 
 function ensureApprovedMaster(status: VerificationStatus): void {
@@ -16,6 +23,7 @@ function ensureApprovedMaster(status: VerificationStatus): void {
   }
 
   const map: Record<Exclude<VerificationStatus, 'APPROVED'>, { msg: string; code: string }> = {
+    DRAFT: { msg: 'Avval arizani yuboring.', code: 'MASTER_NOT_APPROVED' },
     PENDING: {
       msg: 'Your master profile is pending verification. Only approved masters can submit offers.',
       code: 'MASTER_NOT_APPROVED',
@@ -48,10 +56,10 @@ export async function createOffer(orderId: string, userId: string, input: Create
 
   ensureApprovedMaster(masterProfile.verificationStatus);
 
-  const created = await prisma.$transaction(async (tx) => {
+  const created = await orderTransaction(async (tx) => {
     // Row-level lock guarantees atomic enforcement of maxOffers (prevents 5th/6th offer race condition)
     const lockedRows = await tx.$queryRaw<LockedOrderForOffer[]>`
-      SELECT id, status, expires_at, max_offers
+      SELECT id, client_id, status, expires_at, max_offers, category_id, target_master_id
       FROM orders
       WHERE id = ${orderId}::uuid
       FOR UPDATE
@@ -63,12 +71,16 @@ export async function createOffer(orderId: string, userId: string, input: Create
       throw AppError.notFound('Order not found', 'ORDER_NOT_FOUND');
     }
 
+    if (order.target_master_id && order.target_master_id !== masterProfile.id) {
+      throw AppError.forbidden('Bu shaxsiy so‘rov sizga tegishli emas.', 'FORBIDDEN');
+    }
+    if (order.client_id === userId) {
+      throw AppError.forbidden('O‘z e’loningizga taklif yubora olmaysiz.', 'SELF_OFFER');
+    }
+
     if (order.status === OrderStatus.OPEN && order.expires_at <= new Date()) {
-      await tx.order.update({
-        where: { id: orderId },
-        data: { status: OrderStatus.EXPIRED },
-      });
-      throw AppError.conflict('This order has already expired', 'ORDER_EXPIRED');
+      await expireOverdueOrders(tx, orderId);
+      return null; // commit EXPIRED before returning the conflict
     }
 
     if (order.status !== OrderStatus.OPEN) {
@@ -76,6 +88,28 @@ export async function createOffer(orderId: string, userId: string, input: Create
         `Cannot submit an offer when order status is ${order.status}`,
         'ORDER_NOT_OPEN',
       );
+    }
+
+    const [ready] = await tx.$queryRaw<{ id: string }[]>`
+      SELECT mp.id FROM master_profiles mp JOIN users u ON u.id = mp.user_id
+      WHERE mp.id=${masterProfile.id}::uuid AND u.id=${userId}::uuid AND u.is_active
+        AND mp.verification_status='APPROVED' AND mp.is_available FOR SHARE OF u, mp
+    `;
+    if (!ready) throw AppError.forbidden('Taklif berish uchun «Bo‘shman» holatini yoqing.', 'MASTER_UNAVAILABLE');
+
+    const [specialty] = await tx.$queryRaw<{ id: string }[]>`
+      SELECT c.id FROM master_categories mc JOIN categories c ON c.id=mc.category_id
+      WHERE mc.master_profile_id=${masterProfile.id}::uuid AND c.id=${order.category_id}::uuid
+        AND c.is_active FOR SHARE OF mc, c
+    `;
+    if (!specialty) throw AppError.forbidden(
+      'Buyurtma kategoriyasi faol mutaxassisliklaringizga mos emas.', 'MASTER_CATEGORY_MISMATCH',
+    );
+
+    // The order, profile and specialty rows stay locked while applying the feed rule.
+    if (!await matchesOpenOrder(tx, userId, orderId)) {
+      if (await expireOverdueOrders(tx, orderId)) return null;
+      throw AppError.forbidden('Buyurtma xizmat hududingizdan tashqarida.', 'OUTSIDE_SERVICE_AREA');
     }
 
     const existingOffer = await tx.offer.findUnique({
@@ -96,7 +130,7 @@ export async function createOffer(orderId: string, userId: string, input: Create
     }
 
     const offersCount = await tx.offer.count({
-      where: { orderId },
+      where: { orderId, status: 'PENDING' },
     });
 
     if (offersCount >= order.max_offers) {
@@ -106,10 +140,15 @@ export async function createOffer(orderId: string, userId: string, input: Create
       );
     }
 
-    return tx.offer.create({
+    if (order.expires_at <= new Date()) {
+      await expireOverdueOrders(tx, orderId);
+      return null;
+    }
+    const offer = await tx.offer.create({
       data: {
         orderId,
         masterId: masterProfile.id,
+        sharePhone: input.sharePhone,
         proposedPrice: new Prisma.Decimal(input.proposedPrice.toFixed(2)),
         estimatedArrival: input.estimatedArrival,
         comment: input.comment ?? null,
@@ -126,6 +165,8 @@ export async function createOffer(orderId: string, userId: string, input: Create
         createdAt: true,
       },
     });
+    await queueOfferSummary(tx, orderId);
+    return offer;
   });
 
   return {
@@ -135,9 +176,10 @@ export async function createOffer(orderId: string, userId: string, input: Create
 }
 
 export async function listMyOffers(userId: string, query: MyOffersQuery) {
+  await expireOverdueOrders();
   const masterProfile = await prisma.masterProfile.findUnique({
     where: { userId },
-    select: { id: true },
+    select: contactMasterSelect,
   });
 
   if (!masterProfile) {
@@ -166,12 +208,13 @@ export async function listMyOffers(userId: string, query: MyOffersQuery) {
         order: {
           select: {
             id: true,
-            title: true,
+            title: true, type: true,
             district: true,
             preferredTime: true,
             status: true,
             expiresAt: true,
             selectedOfferId: true,
+            shareContact: true,
             category: {
               select: {
                 id: true,
@@ -199,10 +242,7 @@ export async function listMyOffers(userId: string, query: MyOffersQuery) {
 
   return {
     items: offers.map((offer) => {
-      const canSeeClientPhone =
-        offer.order.status === OrderStatus.MATCHED &&
-        offer.status === OfferStatus.ACCEPTED &&
-        offer.order.selectedOfferId === offer.id;
+      const canSeeClientPhone = canSeeOrderContact(masterProfile, offer.order, offer);
 
       return {
         ...offer,
@@ -241,6 +281,7 @@ export async function withdrawOffer(offerId: string, userId: string) {
       where: { id: offerId },
       select: {
         id: true,
+        orderId: true,
         masterId: true,
         status: true,
       },
@@ -261,10 +302,37 @@ export async function withdrawOffer(offerId: string, userId: string) {
       );
     }
 
-    await tx.offer.delete({
-      where: { id: offerId },
-    });
+    await expireOverdueOrders(tx, offer.orderId);
+    const [current] = await tx.$queryRaw<{ type: string; status: string }[]>`
+      SELECT type, status FROM orders WHERE id=${offer.orderId}::uuid AND type='DIRECT' FOR UPDATE
+    `;
+    if (current?.type === 'DIRECT') {
+      if (current.status !== 'OPEN' || !(await tx.offer.updateMany({
+        where: { id: offerId, status: 'PENDING' }, data: { status: 'REJECTED' },
+      })).count) throw AppError.conflict('Taklif holati o‘zgargan.', 'OFFER_NOT_WITHDRAWABLE');
+      await tx.order.update({ where: { id: offer.orderId }, data: { directResult: 'WITHDRAWN' } });
+      await queueOfferSummary(tx, offer.orderId);
+      await queueDirectEnd(tx, offer.orderId, true);
+      return { id: offerId };
+    }
+    // Lock the same parent row as confirmMatch before deleting. The earlier
+    // lookup is for ownership/errors only; recheck the live row at write time.
+    const removed = await tx.$executeRaw`
+      DELETE FROM "offers" AS f
+      USING (
+        SELECT id, selected_offer_id FROM orders
+        WHERE id = ${offer.orderId}::uuid
+        FOR UPDATE
+      ) AS locked
+      WHERE f.id = ${offerId}::uuid AND f.order_id = locked.id
+        AND f.master_id = ${masterProfile.id}::uuid AND f.status = 'PENDING'
+        AND locked.selected_offer_id IS DISTINCT FROM f.id
+    `;
+    if (removed !== 1) {
+      throw AppError.conflict('This offer can no longer be withdrawn', 'OFFER_NOT_WITHDRAWABLE');
+    }
 
+    await queueOfferSummary(tx, offer.orderId, true);
     return { id: offerId };
   });
 }

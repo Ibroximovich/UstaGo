@@ -4,15 +4,47 @@ import { AppError } from '../utils/appError';
 import {
   AdminListMastersQuery,
   AdminListOrdersQuery,
-  VerifyMasterInput,
+  AdminListUsersQuery,
 } from '../validators/admin.validator';
+
+import { expireOverdueOrders } from '../utils/orderExpiry';
+import { reviewWindow } from './moderationNotice.service';
+
+export async function listComplaints(page: number) {
+  const limit = 20;
+  const [rows, total] = await prisma.$transaction([
+    prisma.complaint.findMany({
+      orderBy: [{ status: 'asc' }, { createdAt: 'desc' }, { id: 'asc' }], skip: (page - 1) * limit, take: limit,
+      include: { order: { select: {
+        client: { select: { id: true, fullName: true } },
+        selectedOffer: { select: { master: { select: { user: { select: { fullName: true } } } } } },
+      } } },
+    }),
+    prisma.complaint.count(),
+  ]);
+  return {
+    items: rows.map(({ order, ...item }) => ({
+      ...item, client: order.client.fullName, master: order.selectedOffer?.master.user.fullName,
+      fromClient: item.reporterId === order.client.id,
+    })),
+    pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+  };
+}
+
+export async function resolveComplaint(id: string, resolvedById: string, adminNote: string) {
+  const result = await prisma.complaint.updateMany({
+    where: { id, status: 'OPEN' }, data: { status: 'RESOLVED', resolvedById, resolvedAt: new Date(), adminNote },
+  });
+  if (!result.count) throw AppError.conflict('Ochiq shikoyat topilmadi.', 'COMPLAINT_NOT_OPEN');
+}
 
 export async function listMasters(query: AdminListMastersQuery) {
   const { status, search, page, limit } = query;
   const skip = (page - 1) * limit;
 
   const where: Prisma.MasterProfileWhereInput = {
-    ...(status ? { verificationStatus: status } : {}),
+    verificationStatus: status === 'OVERDUE' ? 'PENDING' : { not: 'DRAFT', ...(status && { equals: status }) },
+    ...(status === 'OVERDUE' && { submittedAt: { lt: new Date(Date.now() - reviewWindow) } }),
     ...(search
       ? {
           OR: [
@@ -35,6 +67,11 @@ export async function listMasters(query: AdminListMastersQuery) {
         portfolioImages: true,
         isAvailable: true,
         verificationStatus: true,
+        revision: true, submittedAt: true, moderationReason: true, experienceProvided: true,
+        decisions: {
+          orderBy: { revision: 'desc' },
+          include: { admin: { select: { id: true, fullName: true } } },
+        },
         ratingAvg: true,
         ratingCount: true,
         createdAt: true,
@@ -42,7 +79,7 @@ export async function listMasters(query: AdminListMastersQuery) {
         user: {
           select: {
             id: true,
-            fullName: true,
+            fullName: true, avatarUrl: true, phoneVerifiedAt: true,
             phone: true,
             role: true,
             telegramId: true,
@@ -70,7 +107,7 @@ export async function listMasters(query: AdminListMastersQuery) {
           },
         },
       },
-      orderBy: [{ createdAt: 'desc' }],
+      orderBy: [{ submittedAt: { sort: 'desc', nulls: 'last' } }, { id: 'asc' }],
       skip,
       take: limit,
     }),
@@ -80,6 +117,7 @@ export async function listMasters(query: AdminListMastersQuery) {
   return {
     items: masters.map((master) => ({
       ...master,
+      overdue: master.verificationStatus === 'PENDING' && !!master.submittedAt && Date.now() - master.submittedAt.getTime() > reviewWindow,
       ratingAvg: Number(master.ratingAvg),
       categories: master.categories.map((entry) => entry.category),
       offersCount: master._count.offers,
@@ -94,58 +132,10 @@ export async function listMasters(query: AdminListMastersQuery) {
   };
 }
 
-export async function verifyMaster(masterProfileId: string, input: VerifyMasterInput) {
-  const existing = await prisma.masterProfile.findUnique({
-    where: { id: masterProfileId },
-    select: {
-      id: true,
-      verificationStatus: true,
-      isAvailable: true,
-    },
-  });
-
-  if (!existing) {
-    throw AppError.notFound('Master profile not found', 'MASTER_PROFILE_NOT_FOUND');
-  }
-
-  const updateData: Prisma.MasterProfileUpdateInput = {
-    verificationStatus: input.status,
-    ...(input.status === VerificationStatus.BLOCKED ? { isAvailable: false } : {}),
-  };
-
-  const updated = await prisma.masterProfile.update({
-    where: { id: masterProfileId },
-    data: updateData,
-    select: {
-      id: true,
-      userId: true,
-      isAvailable: true,
-      verificationStatus: true,
-      ratingAvg: true,
-      ratingCount: true,
-      updatedAt: true,
-      user: {
-        select: {
-          id: true,
-          fullName: true,
-          phone: true,
-          isActive: true,
-        },
-      },
-    },
-  });
-
-  return {
-    master: {
-      ...updated,
-      ratingAvg: Number(updated.ratingAvg),
-    },
-    previousStatus: existing.verificationStatus,
-    ...(input.reason ? { reason: input.reason } : {}),
-  };
-}
+export { verifyMaster } from './moderation.service';
 
 export async function listOrders(query: AdminListOrdersQuery) {
+  await expireOverdueOrders();
   const { status, categoryId, district, unansweredOnly, page, limit } = query;
   const skip = (page - 1) * limit;
 
@@ -153,14 +143,14 @@ export async function listOrders(query: AdminListOrdersQuery) {
     ...(status ? { status } : {}),
     ...(categoryId ? { categoryId } : {}),
     ...(district ? { district } : {}),
-    ...(unansweredOnly ? { offers: { none: {} } } : {}),
+    ...(unansweredOnly ? { offers: { none: { status: { not: 'REJECTED' as const } } } } : {}),
   };
 
   const [orders, total] = await prisma.$transaction([
     prisma.order.findMany({
       where,
       select: {
-        id: true,
+        id: true, type: true,
         title: true,
         district: true,
         preferredTime: true,
@@ -206,7 +196,7 @@ export async function listOrders(query: AdminListOrdersQuery) {
         },
         _count: {
           select: {
-            offers: true,
+            offers: { where: { NOT: { status: 'REJECTED', order: { status: 'OPEN' } } } },
           },
         },
       },
@@ -234,6 +224,40 @@ export async function listOrders(query: AdminListOrdersQuery) {
       total,
       totalPages: Math.ceil(total / limit),
     },
+  };
+}
+
+export async function listUsers({ search, role, hasMasterProfile, isActive, page, limit }: AdminListUsersQuery) {
+  const phone = search?.replace(/[\s()+-]/g, '');
+  const where: Prisma.UserWhereInput = {
+    role, isActive,
+    ...(hasMasterProfile !== undefined && {
+      masterProfile: hasMasterProfile ? { isNot: null } : { is: null },
+    }),
+    ...(search && {
+      OR: [
+        { fullName: { contains: search, mode: 'insensitive' } },
+        ...(phone && /^\d+$/.test(phone) ? [{ phone: { contains: phone } }] : []),
+      ],
+    }),
+  };
+  const [rows, total] = await prisma.$transaction([
+    prisma.user.findMany({
+      where, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], skip: (page - 1) * limit, take: limit,
+      select: {
+        id: true, fullName: true, phone: true, role: true, isActive: true, createdAt: true,
+        phoneVerifiedAt: true,
+        masterProfile: { select: { verificationStatus: true } },
+        _count: { select: { orders: true } },
+      },
+    }),
+    prisma.user.count({ where }),
+  ], { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+  return {
+    items: rows.map(({ _count, phoneVerifiedAt, ...user }) => ({
+      ...user, phoneVerified: !!phoneVerifiedAt, ordersCount: _count.orders,
+    })),
+    pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
   };
 }
 
@@ -277,6 +301,7 @@ export async function updateUserStatus(
 }
 
 export async function getStats() {
+  await expireOverdueOrders();
   const [usersCount, masterGroups, orderGroups, reviewsCount] = await Promise.all([
     prisma.user.count(),
     prisma.masterProfile.groupBy({
@@ -293,6 +318,7 @@ export async function getStats() {
   ]);
 
   const mastersByStatus: Record<VerificationStatus, number> = {
+    DRAFT: 0,
     PENDING: 0,
     APPROVED: 0,
     REJECTED: 0,

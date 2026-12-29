@@ -12,6 +12,7 @@ import {
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
+import { ModeButtons, BotButton } from '@/components/auth/AccountEntry';
 import { resolveMediaUrl } from '@/config/env';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
@@ -98,7 +99,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           </Link>
 
           {/* Desktop Navigation */}
-          <nav className="hidden items-center gap-1 md:flex" aria-label="Asosiy navigatsiya">
+          <nav className="hidden items-center gap-1 lg:flex" aria-label="Asosiy navigatsiya">
             {visibleNavItems.map((item) => (
               <NavLink
                 key={item.to}
@@ -119,7 +120,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           </nav>
 
           {/* Desktop Actions */}
-          <div className="hidden items-center gap-2.5 md:flex">
+          <div className="hidden items-center gap-2.5 lg:flex">
             {isAuthenticated && user && role ? (
               <>
                 <Link
@@ -175,7 +176,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             onClick={() => setDrawerOpen(true)}
             aria-label="Menyuni ochish"
             aria-expanded={drawerOpen}
-            className="inline-flex h-11 w-11 items-center justify-center rounded-control border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 md:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-control border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 lg:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
           >
             <Menu className="h-5 w-5" />
           </button>
@@ -185,7 +186,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       {/* Mobile Drawer */}
       {drawerOpen && (
         <div
-          className="fixed inset-0 z-50 md:hidden"
+          className="fixed inset-0 z-50 lg:hidden"
           role="dialog"
           aria-modal="true"
           aria-label="Mobil navigatsiya menyusi"
@@ -286,7 +287,22 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       )}
 
       {/* Main Content */}
-      <main className="flex-1">{children}</main>
+      <main className="flex-1">
+        {user && role !== 'ADMIN' && ['/', '/profile', '/orders/my', '/master/profile',
+          '/master/dashboard', '/master/onboarding'].includes(location.pathname) && (
+          <section aria-label="Hisob sozlamalari" className="mx-auto mt-4 w-full max-w-lg space-y-3 px-4">
+            <ModeButtons />
+            {!user.phoneVerifiedAt && (
+              <div className="space-y-2 rounded-card border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+                <p>E’lon yoki taklif yuborish uchun raqamingizni Telegram orqali tasdiqlang.</p>
+                <BotButton verify />
+                <Button variant="ghost" fullWidth onClick={() => window.location.reload()}>Qayta tekshirish</Button>
+              </div>
+            )}
+          </section>
+        )}
+        {children}
+      </main>
 
       {/* Footer */}
       <footer className="mt-auto border-t border-slate-200 bg-white">

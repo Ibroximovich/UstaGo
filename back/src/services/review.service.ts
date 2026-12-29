@@ -14,6 +14,7 @@ export async function createReview(clientId: string, input: CreateReviewInput) {
         selectedOffer: {
           select: {
             masterId: true,
+            master: { select: { userId: true } },
           },
         },
         review: {
@@ -48,7 +49,16 @@ export async function createReview(clientId: string, input: CreateReviewInput) {
       throw AppError.conflict('A review already exists for this order', 'REVIEW_ALREADY_EXISTS');
     }
 
+    if (order.selectedOffer.master.userId === clientId) {
+      throw AppError.forbidden('O‘zingizga baho bera olmaysiz.', 'SELF_REVIEW');
+    }
     const masterId = order.selectedOffer.masterId;
+
+    // All writers for a master serialize before inserting and reading the aggregate.
+    await tx.$queryRaw`SELECT id FROM "master_profiles" WHERE id = ${masterId}::uuid FOR NO KEY UPDATE`;
+    if (await tx.review.findUnique({ where: { orderId: order.id }, select: { id: true } })) {
+      throw AppError.conflict('Ushbu buyurtmaga avval baho berilgan.', 'REVIEW_ALREADY_EXISTS');
+    }
 
     const review = await tx.review.create({
       data: {
@@ -69,20 +79,17 @@ export async function createReview(clientId: string, input: CreateReviewInput) {
       },
     });
 
-    // Atomically recompute master's average rating and count inside the same transaction
-    const aggregate = await tx.review.aggregate({
-      where: { masterId },
-      _avg: { rating: true },
-      _count: { _all: true },
-    });
-
-    const ratingCount = aggregate._count._all;
-    const ratingAvg = Number((aggregate._avg.rating ?? 0).toFixed(2));
+    const [summary] = await tx.$queryRaw<{ total: number; average: Prisma.Decimal }[]>`
+      SELECT COUNT(*)::int AS total, ROUND(AVG(rating), 2) AS average
+      FROM reviews WHERE master_id = ${masterId}::uuid
+    `;
+    const ratingCount = summary.total;
+    const ratingAvg = Number(summary.average);
 
     await tx.masterProfile.update({
       where: { id: masterId },
       data: {
-        ratingAvg: new Prisma.Decimal(ratingAvg.toFixed(2)),
+        ratingAvg: summary.average,
         ratingCount,
       },
     });
@@ -95,7 +102,7 @@ export async function createReview(clientId: string, input: CreateReviewInput) {
         ratingCount,
       },
     };
-  });
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
 }
 
 export async function listMasterReviews(masterId: string, query: MasterReviewsQuery) {

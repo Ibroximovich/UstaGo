@@ -5,6 +5,8 @@ import { authMiddleware } from '../middlewares/auth.middleware';
 import { validate } from '../middlewares/validate.middleware';
 import {
   loginSchema,
+  modeSchema,
+  telegramLinkSchema,
   logoutSchema,
   refreshTokenSchema,
   registerSchema,
@@ -32,6 +34,8 @@ router.post('/login', authRateLimiter, validate(loginSchema), authController.log
 router.post('/refresh', authRateLimiter, validate(refreshTokenSchema), authController.refresh);
 router.post('/logout', validate(logoutSchema), authController.logout);
 router.post('/telegram', authRateLimiter, validate(telegramAuthSchema), authController.telegramAuth);
+router.post('/telegram/link', authRateLimiter, validate(telegramLinkSchema), authController.linkTelegram);
+router.post('/mode', authMiddleware, validate(modeSchema), authController.changeMode);
 router.get('/me', authMiddleware, authController.me);
 
 export default router;

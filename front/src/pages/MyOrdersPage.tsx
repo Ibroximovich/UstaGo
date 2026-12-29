@@ -147,6 +147,7 @@ export function MyOrdersPage() {
               <div className="space-y-2 min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <OrderStatusBadge status={order.status} />
+                  {order.type === 'DIRECT' && <Badge variant="primary">Shaxsiy so‘rov</Badge>}
                   <Badge variant="primary">{order.category.name}</Badge>
                 </div>
 

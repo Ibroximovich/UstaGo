@@ -1,3 +1,4 @@
+import { submitApplication } from '../services/moderation.service';
 import { Request, Response } from 'express';
 import * as masterService from '../services/master.service';
 import { AppError } from '../utils/appError';
@@ -24,6 +25,11 @@ export const getMasterById = asyncHandler(async (req: Request, res: Response): P
     success: true,
     data: { master },
   });
+});
+
+export const submit = asyncHandler(async (req: Request, res: Response) => {
+  const profile = await submitApplication(req.user!.id);
+  res.status(200).json({ success: true, data: { profile } });
 });
 
 export const getMyProfile = asyncHandler(async (req: Request, res: Response): Promise<void> => {
@@ -62,8 +68,7 @@ export const updateMyAvailability = asyncHandler(
       throw AppError.unauthorized('Authentication required', 'UNAUTHORIZED');
     }
 
-    const { isAvailable } = req.body as UpdateMasterAvailabilityInput;
-    const profile = await masterService.updateMyAvailability(req.user.id, isAvailable);
+    const profile = await masterService.updateMyAvailability(req.user.id, req.body as UpdateMasterAvailabilityInput);
 
     res.status(200).json({
       success: true,

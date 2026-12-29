@@ -1,5 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppLayout } from '@/components/layout/AppLayout';
+import { AccountEntry } from '@/components/auth/AccountEntry';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { RoleGuard } from '@/components/auth/RoleGuard';
 import { AuthProvider } from '@/context/AuthContext';
@@ -23,6 +24,7 @@ export function App() {
     <BrowserRouter>
       <ToastProvider>
         <AuthProvider>
+          <AccountEntry>
           <AppLayout>
             <Routes>
               <Route path="/" element={<HomePage />} />
@@ -38,7 +40,7 @@ export function App() {
                 path="/orders/new"
                 element={
                   <ProtectedRoute>
-                    <RoleGuard allowedRoles={['CLIENT']}>
+                    <RoleGuard allowedRoles={['CLIENT']} verifyPhone>
                       <CreateOrderPage />
                     </RoleGuard>
                   </ProtectedRoute>
@@ -117,6 +119,7 @@ export function App() {
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </AppLayout>
+          </AccountEntry>
         </AuthProvider>
       </ToastProvider>
     </BrowserRouter>

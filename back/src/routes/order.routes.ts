@@ -1,12 +1,15 @@
+import { z } from 'zod';
+import { orderUpload } from './upload.routes';
 import { UserRole } from '@prisma/client';
 import { Router } from 'express';
 import * as offerController from '../controllers/offer.controller';
 import * as orderController from '../controllers/order.controller';
-import { authMiddleware, roleGuard } from '../middlewares/auth.middleware';
+import { authMiddleware, requireVerifiedPhone, roleGuard } from '../middlewares/auth.middleware';
 import { validate } from '../middlewares/validate.middleware';
 import { createOfferSchema, offerOrderIdParamsSchema } from '../validators/offer.validator';
 import {
-  closeOrderSchema,
+  closeOrderSchema, workActionSchema, complaintSchema,
+  directActionSchema,
   confirmMatchSchema,
   createOrderSchema,
   myOrdersQuerySchema,
@@ -22,6 +25,8 @@ router.use(authMiddleware);
 router.post(
   '/',
   roleGuard(UserRole.CLIENT),
+  requireVerifiedPhone,
+  orderUpload,
   validate({ body: createOrderSchema }),
   orderController.createOrder,
 );
@@ -42,12 +47,23 @@ router.get(
 router.post(
   '/:orderId/offers',
   roleGuard(UserRole.MASTER),
+  requireVerifiedPhone,
   validate({ params: offerOrderIdParamsSchema, body: createOfferSchema }),
   offerController.createOffer,
 );
 
 // Order detail & lifecycle routes
+router.get('/:id/images/:imageId',
+  validate({ params: orderIdParamsSchema.extend({ imageId: z.string().uuid() }) }),
+  orderController.orderPhoto,
+);
 router.get('/:id', validate({ params: orderIdParamsSchema }), orderController.getOrderById);
+router.patch('/:id/work', roleGuard(UserRole.CLIENT), requireVerifiedPhone,
+  validate({ params: orderIdParamsSchema, body: workActionSchema }), orderController.workAction);
+router.post('/:id/complaints', roleGuard(UserRole.CLIENT),
+  validate({ params: orderIdParamsSchema, body: complaintSchema }), orderController.complain);
+router.patch('/:id/direct', roleGuard(UserRole.CLIENT), requireVerifiedPhone,
+  validate({ params: orderIdParamsSchema, body: directActionSchema }), orderController.directAction);
 router.patch(
   '/:id/close',
   roleGuard(UserRole.CLIENT),

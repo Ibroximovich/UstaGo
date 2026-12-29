@@ -88,7 +88,8 @@ export function OfferStatusBadge({ status }: { status: OfferStatus }) {
 }
 
 const verificationStatusMeta: Record<VerificationStatus, { label: string; variant: BadgeVariant }> = {
-  PENDING: { label: 'Tekshiruvda', variant: 'warning' },
+  DRAFT: { label: 'Qoralama', variant: 'neutral' },
+  PENDING: { label: 'Tekshirilmoqda', variant: 'warning' },
   APPROVED: { label: 'Tasdiqlangan', variant: 'success' },
   REJECTED: { label: 'Rad etilgan', variant: 'danger' },
   BLOCKED: { label: 'Bloklangan', variant: 'danger' },

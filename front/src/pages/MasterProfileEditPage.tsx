@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   MapPin,
@@ -7,11 +7,13 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { ApplicationStatus } from '@/components/masters/ApplicationStatus';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   AvatarFilePicker,
   createSelectedImageFile,
   PortfolioFilePicker,
+  ReplaceImage,
   type SelectedImageFile,
 } from '@/components/masters/ImageFilePicker';
 import {
@@ -31,6 +33,7 @@ import { ApiError } from '@/services/api';
 import { getCategories } from '@/services/categories.service';
 import {
   getMyMasterProfile,
+  submitApplication,
   updateMyMasterProfile,
 } from '@/services/masters.service';
 import { uploadImagesFormData, validateImageFile } from '@/services/upload.service';
@@ -40,6 +43,8 @@ import type { Category, OwnMasterProfile } from '@/types';
 const MAX_PORTFOLIO_FILES = 20;
 
 export function MasterProfileEditPage() {
+  const navigate = useNavigate();
+  const [fullName, setFullName] = useState('');
   const { refreshMe } = useAuth();
   const toast = useToast();
 
@@ -82,8 +87,9 @@ export function MasterProfileEditPage() {
       const [p, cats] = await Promise.all([getMyMasterProfile(), getCategories()]);
       setProfile(p);
       setAllCategories(cats);
+      setFullName(p.user.fullName);
       setBio(p.bio ?? '');
-      setExperienceYears(String(p.experienceYears));
+      setExperienceYears(p.experienceProvided ? String(p.experienceYears) : '');
       setSelectedCategoryIds(p.categories.map((c) => c.id));
       setDistricts(p.districts);
       setExistingAvatarUrl(p.user.avatarUrl ?? null);
@@ -153,6 +159,20 @@ export function MasterProfileEditPage() {
     }
   };
 
+  const replacePortfolio = (item: string | number, file: File) => {
+    const error = validateImageFile(file);
+    if (error) return toast.error(error);
+    const next = createSelectedImageFile(file);
+    if (typeof item === 'number') {
+      setPortfolioImages(images => images.filter((_,i) => i !== item));
+      setNewPortfolioFiles(files => [...files,next]);
+    } else {
+      const current = newPortfolioFiles.find(image => image.id === item);
+      if (current) URL.revokeObjectURL(current.previewUrl);
+      setNewPortfolioFiles(files => files.map(image => image.id === item ? next : image));
+    }
+  };
+
   const handleRemoveNewPortfolioFile = (id: string) => {
     setNewPortfolioFiles((prev) => {
       const target = prev.find((item) => item.id === id);
@@ -163,10 +183,23 @@ export function MasterProfileEditPage() {
     });
   };
 
-  const handleSave = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const missing = [
+    !existingAvatarUrl && !avatarFile && 'Profil rasmi',
+    fullName.trim().split(/\s+/).filter(word => /\p{L}/u.test(word)).length < 2 && 'Ism va familiya',
+    !profile?.user.phoneVerifiedAt && 'Tasdiqlangan telefon',
+    !selectedCategoryIds.length && 'Mutaxassislik',
+    (!experienceYears.trim() || !Number.isInteger(Number(experienceYears)) || Number(experienceYears)<0 || Number(experienceYears)>70) && 'Ish tajribasi',
+    !districts.length && 'Xizmat hududi',
+    !bio.trim() && 'O‘zingiz haqingizda',
+  ].filter(Boolean);
+  const draft = profile?.verificationStatus === 'DRAFT' || profile?.verificationStatus === 'REJECTED';
+  const handleSave = async (submit: boolean) => {
+    if (saving || !profile) return;
+    if (submit && missing.length) return toast.error('To‘ldiring. ' + missing.join(', '));
+    if (!draft && missing.length) return toast.error('Majburiy maydonlarni to‘ldiring.');
+    if (fullName.trim() && fullName.trim().length < 2) return toast.error('Ism kamida ikki belgidan iborat bo‘lsin.');
     const exp = Number(experienceYears);
-    if (Number.isNaN(exp) || exp < 0 || exp > 70) {
+    if (!Number.isInteger(exp) || exp < 0 || exp > 70) {
       toast.error('Tajriba yili 0 dan 70 gacha bo‘lishi kerak.');
       return;
     }
@@ -183,32 +216,44 @@ export function MasterProfileEditPage() {
 
       let nextPortfolioImages = portfolioImages;
       if (newPortfolioFiles.length > 0) {
-        const uploadedUrls = await uploadImagesFormData(
-          newPortfolioFiles.map((item) => item.file),
-          'portfolio',
-        );
-        nextPortfolioImages = [...portfolioImages, ...uploadedUrls];
+        for (let i = 0; i < newPortfolioFiles.length; i += 10) {
+          const urls = await uploadImagesFormData(newPortfolioFiles.slice(i, i+10).map(item => item.file), 'portfolio');
+          nextPortfolioImages = [...nextPortfolioImages, ...urls];
+        }
       }
 
       const updated = await updateMyMasterProfile({
         ...(avatarUrlPayload !== undefined ? { avatarUrl: avatarUrlPayload } : {}),
         bio: bio.trim() || null,
-        experienceYears: Math.floor(exp),
+        ...(fullName.trim() && { fullName: fullName.trim() }),
+        experienceYears: experienceYears.trim() ? exp : null,
         districts,
         portfolioImages: nextPortfolioImages,
         categoryIds: selectedCategoryIds,
       });
 
       setProfile(updated);
+      setFullName(updated.user.fullName);
+      newPortfolioFiles.forEach(item => URL.revokeObjectURL(item.previewUrl));
       setExistingAvatarUrl(updated.user.avatarUrl ?? null);
       setAvatarFile(null);
       setRemoveAvatar(false);
       setPortfolioImages(updated.portfolioImages);
       setNewPortfolioFiles([]);
+      if (submit) {
+        await submitApplication();
+        await refreshMe();
+        navigate('/master/dashboard', { replace: true });
+        return;
+      }
       await refreshMe();
+      if (!draft && updated.verificationStatus === 'DRAFT') {
+        toast.info('Profil qoralamaga o‘tdi. Qayta tasdiqlashga yuboring.');
+        return;
+      }
       toast.success('Profilingiz muvaffaqiyatli saqlandi!');
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : 'Saqlashda xatolik yuz berdi.');
+      toast.error(err instanceof ApiError && err.code !== 'VALIDATION_ERROR' ? err.message : 'Maydonlarni tekshiring va qayta urinib ko‘ring.');
     } finally {
       setSaving(false);
     }
@@ -250,7 +295,7 @@ export function MasterProfileEditPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
-            Usta profilini tahrirlash
+            {draft ? 'Usta profilingizni to‘ldiring' : 'Usta profilini tahrirlash'}
           </h1>
           <p className="mt-1 text-sm text-slate-600">
             Ma’lumotlaringiz to‘liq bo‘lsa, mijozlar sizga ko‘proq ishonch bildiradi
@@ -259,11 +304,23 @@ export function MasterProfileEditPage() {
         <VerificationStatusBadge status={profile.verificationStatus} />
       </div>
 
-      <form onSubmit={handleSave} className="space-y-5">
+      <ApplicationStatus profile={profile} editing />
+      {profile.verificationStatus !== 'PENDING' && profile.verificationStatus !== 'BLOCKED' && (
+      <form onSubmit={e => { e.preventDefault(); void handleSave(false); }}>
+        <fieldset disabled={saving} className="min-w-0 space-y-5">
+        <Card className="space-y-3">
+          <div className="flex justify-between text-sm font-semibold"><span>Profil to‘liqligi</span><span>{7 - missing.length} / 7</span></div>
+          <div className="h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-primary-600" style={{ width: (7-missing.length)*100/7+'%' }} /></div>
+          {!!missing.length && <p className="text-sm text-slate-600">To‘ldirish kerak — {missing.join(', ')}</p>}
+          {!draft && <p className="text-sm text-amber-800">Ism, profil rasmi yoki mutaxassislik o‘zgarsa, profilingiz qoralamaga o‘tadi. Uni qayta tasdiqlashga yuboring.</p>}
+          <Input label="Ism va familiya" maxLength={120} value={fullName} onChange={e=>setFullName(e.target.value)} />
+          <Input label={profile.user.phoneVerifiedAt ? 'Tasdiqlangan telefon' : 'Telefon tasdiqlanmagan'} readOnly value={profile.user.phone}
+            helperText="Raqamni yangilash uchun botga /phone yuboring va yangi kontaktingizni ulashing." />
+        </Card>
         {/* Avatar */}
         <Card className="space-y-3">
           <div>
-            <h2 className="text-base font-bold text-slate-900">Profil rasmi (Avatar)</h2>
+            <h2 className="text-base font-bold text-slate-900">Profil rasmi</h2>
             <p className="mt-0.5 text-xs text-slate-500">
               Telefondan yoki kompyuterdan rasm yuklang (max 5 MB)
             </p>
@@ -278,7 +335,7 @@ export function MasterProfileEditPage() {
 
         <Card className="space-y-4">
           <Textarea
-            label="O‘zingiz haqingizda (Bio)"
+            label="O‘zingiz haqingizda" maxLength={2000}
             placeholder="Tajribangiz, qanday ishlarni sifatli bajarishingiz haqida yozing..."
             value={bio}
             onChange={(e) => setBio(e.target.value)}
@@ -328,8 +385,8 @@ export function MasterProfileEditPage() {
         {/* Districts */}
         <Card className="space-y-3">
           <h2 className="text-base font-bold text-slate-900">Xizmat ko‘rsatadigan tumanlar</h2>
-          <div className="flex gap-2">
-            <Input
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Input maxLength={100}
               placeholder="Masalan: Chilonzor"
               value={districtDraft}
               onChange={(e) => setDistrictDraft(e.target.value)}
@@ -361,7 +418,7 @@ export function MasterProfileEditPage() {
                     type="button"
                     aria-label={`${district} tumanini o‘chirish`}
                     onClick={() => setDistricts((prev) => prev.filter((d) => d !== district))}
-                    className="rounded-full p-0.5 hover:bg-slate-200"
+                    className="inline-flex h-11 w-11 items-center justify-center rounded-full hover:bg-slate-200"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -374,9 +431,9 @@ export function MasterProfileEditPage() {
         {/* Portfolio Images */}
         <Card className="space-y-4">
           <div>
-            <h2 className="text-base font-bold text-slate-900">Portfolio rasmlari</h2>
+            <h2 className="text-base font-bold text-slate-900">Bajargan ishlaringizdan rasmlar (ixtiyoriy)</h2>
             <p className="mt-0.5 text-xs text-slate-500">
-              Mavjud rasmlarni o‘chirishingiz yoki qurilmangizdan yangi rasmlar qo‘shishingiz mumkin
+              Ish namunalaringizni joylashtirish mijozlarning sizga bo‘lgan ishonchini oshirishi mumkin.
             </p>
           </div>
 
@@ -396,10 +453,11 @@ export function MasterProfileEditPage() {
                     type="button"
                     aria-label="Rasmni o‘chirish"
                     onClick={() => setPortfolioImages((prev) => prev.filter((_, i) => i !== idx))}
-                    className="absolute right-2 top-2 inline-flex h-9 w-9 items-center justify-center rounded-full bg-slate-900/70 text-white backdrop-blur-sm transition-colors hover:bg-rose-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                    className="absolute right-2 top-2 inline-flex h-11 w-11 items-center justify-center rounded-full bg-slate-900/70 text-white backdrop-blur-sm transition-colors hover:bg-rose-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
+                  <ReplaceImage select={file => replacePortfolio(idx,file)} />
                 </div>
               ))}
             </div>
@@ -408,6 +466,7 @@ export function MasterProfileEditPage() {
           <PortfolioFilePicker
             items={newPortfolioFiles}
             onAddFiles={handleAddPortfolioFiles}
+            onReplace={replacePortfolio}
             onRemove={handleRemoveNewPortfolioFile}
             maxFiles={Math.max(0, MAX_PORTFOLIO_FILES - portfolioImages.length)}
           />
@@ -415,15 +474,18 @@ export function MasterProfileEditPage() {
 
         <Button
           type="submit"
-          variant="accent"
+          variant={draft ? 'secondary' : 'accent'}
           size="lg"
           fullWidth
           loading={saving}
           leftIcon={<Save className="h-4 w-4" />}
         >
-          O‘zgarishlarni saqlash
+          {draft ? 'Qoralamani saqlash' : 'O‘zgarishlarni saqlash'}
         </Button>
-      </form>
+        {draft && <Button size="lg" fullWidth disabled={!!missing.length} loading={saving}
+          onClick={() => void handleSave(true)}>Tasdiqlashga yuborish</Button>}
+        </fieldset>
+      </form>)}
     </div>
   );
 }

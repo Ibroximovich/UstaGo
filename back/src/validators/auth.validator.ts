@@ -47,8 +47,15 @@ export const telegramAuthSchema = z.object({
   initData: z
     .string({ required_error: 'initData is required' })
     .trim()
-    .min(1, 'initData is required'),
+    .min(1, 'initData is required').max(16384),
 });
+
+export const telegramLinkSchema = telegramAuthSchema.extend({
+  password: z.string().min(1).max(128),
+  consent: z.literal(true),
+}).strict();
+export const modeSchema = z.object({ mode: z.enum(['CLIENT', 'MASTER']) }).strict();
+export type TelegramLinkInput = z.infer<typeof telegramLinkSchema>;
 
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
