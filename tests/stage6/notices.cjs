@@ -46,14 +46,14 @@ exports.run=async(ctx,{requests,initData,logger})=>{
     return db.user.create({data:{fullName:i===1?'Akmal Karimov':'Sinov '+i,role:i?'MASTER':'CLIENT',
       preferredMode:i?'MASTER':'CLIENT',phone:'+99800066'+String(i).padStart(4,'0'),passwordHash:'unused',
       telegramId:tg(i),phoneVerifiedAt:new Date(),phoneVerificationMethod:'TELEGRAM_CONTACT',...account,
-      masterProfile:{create:{verificationStatus:'APPROVED',isAvailable:true,ratingAvg:4.8,districts:['Chilonzor'],
+      masterProfile:{create:{verificationStatus:'APPROVED',isAvailable:true,ratingAvg:4.8,districts:['Chilonzor tumani'],regionCode:'1726',serviceAreas:{create:{districtCode:'1726294'}},
         ...extra,categories:{create:{categoryId}}}}}});
   }
   await seed(0);
   await seed(1,shift(3.5));
   const client=await auth(0), winner=await auth(1);
   const base={categoryId:water.id,title:'Quvur yorilgan',description:'MAXFIY TAVSIF',
-    district:'Chilonzor',preferredTime:'NOW',...coords};
+    regionCode:'1726',districtCode:'1726294',preferredTime:'NOW',...coords};
   const job=async(data=base)=>(await req(client,'POST','/orders',data,201)).d.order;
   const newLink=o=>{
     const call=calls.find(c=>c.chat_id===tg(1) && c.text.startsWith('🔔') && c.reply_markup.inline_keyboard[0][0].web_app.url.includes(o.id));
@@ -81,7 +81,7 @@ exports.run=async(ctx,{requests,initData,logger})=>{
   await seed(15,{verificationStatus:'PENDING'});
   await seed(16,{verificationStatus:'BLOCKED'});
   await seed(17,shift(50.1));
-  await seed(18,{districts:['Sergeli']});
+  await seed(18,{districts:['Sirg‘ali tumani'],serviceAreas:{create:{districtCode:'1726283'}}});
   await seed(19,{}, {},power.id);
   await seed(20,{}, {isActive:false});
   await seed(21,{}, {telegramId:null,phoneVerifiedAt:null,phoneVerificationMethod:null});
@@ -260,7 +260,9 @@ exports.run=async(ctx,{requests,initData,logger})=>{
   pass(12,'close during initial delivery, edit follows late message id');
 
   for(let i=22;i<55;i++)await seed(i,shift(7));
-  const large=await job({...base,district:'Chilonzor <b> +998000660000 41.3,69.25 https://example.org'});
+  const large=await job();
+  // Exercise sanitization of retained legacy text; new clients can only submit codes.
+  await db.order.update({where:{id:large.id},data:{district:'Chilonzor <b> +998000660000 41.3,69.25 https://example.org'}});
   await bid(large,1,32000);
   const startBatch=calls.length;
   await tick();

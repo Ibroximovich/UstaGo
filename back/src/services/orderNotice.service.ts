@@ -136,7 +136,7 @@ export async function deliverOrderNotice(item: ModerationNotice): Promise<Delive
     select: {
       workStop: true, finishRequestedAt: true, objectedAt: true, completionMode: true,
       complaints: { where: { status: 'OPEN' }, take: 1, select: { id: true } },
-      type: true, directResult: true, clientId: true, status: true, expiresAt: true, title: true, district: true, preferredTime: true,
+      type: true, directResult: true, clientId: true, status: true, expiresAt: true, title: true, district: true, area: { select: { region: { select: { name: true } } } }, preferredTime: true,
       category: { select: { name: true, slug: true } }, images: true, maxOffers: true,
       offers: { where: { status: 'PENDING' }, select: { proposedPrice: true } },
       selectedOffer: { select: {
@@ -215,7 +215,7 @@ export async function deliverOrderNotice(item: ModerationNotice): Promise<Delive
     if (match.bids >= order.maxOffers) return 'FULL';
     const area = plain(order.district);
     text = [direct ? '📩 Sizga shaxsiy buyurtma keldi!' : '🔔 Yangi buyurtma!', '', service, problem,
-      '📍 ' + area + (/tumani$/i.test(area) ? '' : ' tumani'),
+      '📍 ' + (order.area ? order.area.region.name + ', ' : '') + area,
       ...(match.km === null ? [] : ['📏 Taxminan ' + String(Math.round(match.km * 10) / 10).replace('.', ',') + ' km']),
       '⏰ ' + time[order.preferredTime],
       ...(direct ? ['', 'Mijoz aynan sizni tanladi.'] : order.images.length ? ['📷 ' + order.images.length + ' ta rasm mavjud'] : []),

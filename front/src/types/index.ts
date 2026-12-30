@@ -15,6 +15,9 @@ export interface Category {
 }
 
 export interface MasterProfile {
+  regionCode?: string | null;
+  region?: { name: string } | null;
+  serviceAreas?: { districtCode: string }[];
   id: string;
   userId: string;
   bio: string | null;
@@ -106,6 +109,9 @@ export interface PublicUserSummary {
 }
 
 export interface PublicMaster {
+  regionCode?: string | null;
+  region?: { name: string } | null;
+  serviceAreas?: { districtCode: string }[];
   id: string;
   bio: string | null;
   experienceYears: number;
@@ -153,7 +159,8 @@ export interface MasterReviewsResponse {
 export interface ListMastersParams {
   categoryId?: string;
   categorySlug?: string;
-  district?: string;
+  regionCode?: string;
+  districtCode?: string;
   isAvailable?: boolean;
   minRating?: number;
   search?: string;
@@ -209,6 +216,8 @@ export interface ComplaintItem {
 }
 
 export interface OrderItem {
+  area?: { region: { name: string } } | null;
+  address?: string | null;
   finishRequestedAt?: string | null;
   continuedAt?: string | null;
   objectedAt?: string | null;
@@ -276,7 +285,9 @@ export interface CreateOrderRequest {
   categoryId: string;
   title: string;
   description: string;
-  district: string;
+  regionCode: string;
+  districtCode: string;
+  address?: string;
   locationLat?: number;
   locationLng?: number;
   preferredTime: PreferredTime;
@@ -295,7 +306,8 @@ export interface UpdateMasterProfileRequest {
   avatarUrl?: string | null;
   bio?: string | null;
   experienceYears?: number | null;
-  districts?: string[];
+  regionCode?: string;
+  districtCodes?: string[];
   portfolioImages?: string[];
   categoryIds?: string[];
 }
@@ -345,6 +357,8 @@ export interface AdminMasterItem extends OwnMasterProfile {
 }
 
 export interface AdminOrderItem {
+  area?: { region: { name: string } } | null;
+  address?: string | null;
   type: OrderType;
   id: string;
   title: string;

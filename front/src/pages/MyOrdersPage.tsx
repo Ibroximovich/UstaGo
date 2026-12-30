@@ -156,7 +156,7 @@ export function MyOrdersPage() {
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
                   <span className="inline-flex items-center gap-1">
                     <MapPin className="h-3.5 w-3.5" />
-                    {order.district}
+                    {order.area && order.area.region.name + ', '}{order.district}
                   </span>
                   <span className="inline-flex items-center gap-1 font-semibold text-slate-700">
                     <Users className="h-3.5 w-3.5 text-primary-500" />

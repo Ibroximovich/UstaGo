@@ -20,7 +20,24 @@ export async function enqueueNotice(tx: Prisma.TransactionClient, profile: { id:
   let message = messages[kind];
   if (kind === 'REJECTED' || kind === 'BLOCKED') message += '\n\nSabab: ' + reason;
   if (kind === 'REJECTED') message += '\n\nProfilingizdagi kamchiliklarni tuzatib, qayta tasdiqlashga yuborishingiz mumkin.';
-  await tx.moderationNotice.create({ data: { profileId: profile.id, revision: profile.revision, kind, message, nextAttemptAt: new Date() } });
+  const event = { profileId: profile.id, revision: profile.revision, nextAttemptAt: new Date() };
+  await tx.moderationNotice.createMany({ data: [
+    { ...event, kind, message },
+    ...(['SUBMITTED','RESUBMITTED'].includes(kind) ? [{ ...event, kind: 'ADMIN_APPLICATION', message: kind }] : []),
+  ], skipDuplicates: true });
+}
+
+// Explicit maintenance task only. Same unique key as a live submission.
+export function queuePendingApplications() {
+  return prisma.$executeRaw`
+    INSERT INTO moderation_notices (id,profile_id,revision,kind,message,next_attempt_at)
+    SELECT gen_random_uuid(),p.id,p.revision,'ADMIN_APPLICATION',
+      CASE WHEN EXISTS (SELECT 1 FROM moderation_notices n WHERE n.profile_id=p.id
+         AND n.revision=p.revision AND n.kind='RESUBMITTED') THEN 'RESUBMITTED' ELSE 'SUBMITTED' END,
+      now() AT TIME ZONE 'UTC'
+    FROM master_profiles p WHERE p.verification_status='PENDING'
+    ON CONFLICT (profile_id,revision,kind) DO NOTHING
+  `;
 }
 
 async function reminders(now: Date) {
@@ -48,26 +65,67 @@ function action(kind: string) {
   return { inline_keyboard: [[{ text: label, web_app: { url: url.href } }]] };
 }
 
-async function deliverModeration(item: ModerationNotice): Promise<Delivery | void> {
+const localTime = new Intl.DateTimeFormat('uz-UZ', { timeZone: 'Asia/Tashkent', dateStyle: 'short', timeStyle: 'short' });
+const line = (s: string) => s.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,' ').trim();
+
+async function verifiedAdminChat() {
+  const chat = env.TELEGRAM_ADMIN_CHAT_ID;
+  // Application details may only go to the linked administrator's private chat.
+  if (!chat || !env.TELEGRAM_BOT_TOKEN || !await prisma.user.findFirst({
+    where: { role: 'ADMIN', isActive: true, telegramId: chat, phoneVerifiedAt: { not: null },
+      phoneVerificationMethod: 'TELEGRAM_CONTACT' }, select: { id: true },
+  })) throw Error('CONFIG_OR_CHAT_MISSING');
+  return chat;
+}
+
+async function deliverModeration(item: ModerationNotice, now: Date): Promise<Delivery | void> {
   if (!item.profileId) return 'SKIP';
+  if (item.kind === 'ADMIN_APPLICATION') {
+    const p = await prisma.masterProfile.findUnique({
+      where: { id: item.profileId },
+      select: { revision: true, verificationStatus: true, submittedAt: true, experienceYears: true,
+        districts: true, region: { select: { name: true } }, user: { select: { fullName: true, phone: true } },
+        categories: { select: { category: { select: { name: true } } } } },
+    });
+    if (!p || p.verificationStatus !== 'PENDING' || p.revision !== item.revision) return 'SKIP';
+    const chat = await verifiedAdminChat();
+    const url = new URL(env.WEBAPP_URL);
+    if (url.protocol !== 'https:' && !(env.NODE_ENV === 'test' && url.hostname === '127.0.0.1')) throw Error();
+    url.searchParams.set('application', item.profileId);
+    const text = [
+      item.message === 'RESUBMITTED' ? '🔄 QAYTA YUBORILGAN USTA ARIZASI' : '🔔 YANGI USTA ARIZASI', '',
+      '👤 Ism va familiya: ' + line(p.user.fullName), '📞 Telefon: ' + p.user.phone,
+      '🛠 Mutaxassisligi: ' + p.categories.map(c => line(c.category.name)).join(', '),
+      '📍 Viloyat: ' + (p.region?.name ?? 'Aniqlashtirilmagan'),
+      '🏘 Xizmat hududlari: ' + p.districts.map(line).join(', '),
+      '💼 Ish tajribasi: ' + p.experienceYears + ' yil',
+      '📅 Ariza yuborilgan vaqt: ' + (p.submittedAt ? localTime.format(p.submittedAt) : 'Noma’lum'),
+      '⏳ Holati: Tekshiruvda',
+    ].join('\n');
+    await sendTelegram(chat, { text, reply_markup: { inline_keyboard: [[{
+      text: '🔍 Arizani ko‘rish', web_app: { url: url.href },
+    }]] } });
+    return;
+  }
   const profile = await prisma.masterProfile.findUniqueOrThrow({
-    where: { id: item.profileId }, select: { revision: true, user: { select: { telegramId: true } } },
+    where: { id: item.profileId }, select: { revision: true, verificationStatus: true, submittedAt: true, user: { select: { telegramId: true } } },
   });
   const admin = item.kind === 'OVERDUE';
-  if (admin && profile.revision !== item.revision) return 'SKIP';
-  const chat = admin ? env.TELEGRAM_ADMIN_CHAT_ID : profile.user.telegramId;
+  if (admin && (profile.revision !== item.revision || profile.verificationStatus !== 'PENDING' ||
+    !profile.submittedAt || +now - +profile.submittedAt < reviewWindow)) return 'SKIP';
+  const chat = admin ? await verifiedAdminChat() : profile.user.telegramId;
   if (!chat || !env.TELEGRAM_BOT_TOKEN) throw Error('CONFIG_OR_CHAT_MISSING');
   await sendTelegram(chat, { text: item.message, ...(!admin && { reply_markup: action(item.kind) }) });
 }
 
 // Both kinds of work share the same lease, deduplication and retry policy.
 // Separate batches keep a large order audience from starving moderation.
-async function processBatch(orders: boolean, now: Date) {
+async function processBatch(orders: boolean, now: Date, admin = false) {
   const due = { sentAt: null, cancelledAt: null, nextAttemptAt: { lte: now } };
   const orderBy: Prisma.ModerationNoticeOrderByWithRelationInput[] = [{ nextAttemptAt: 'asc' }, { id: 'asc' }];
   // Reserve capacity for personal messages even while broadcasting to hundreds of masters.
   const batch = await prisma.moderationNotice.findMany({
-    where: { ...due, ...(orders ? { orderId: { not: null }, kind: { not: 'NEW_ORDER' } } : { orderId: null }) },
+    where: { ...due, ...(orders ? { orderId: { not: null }, kind: { not: 'NEW_ORDER' } } : { orderId: null, kind: admin ? 'ADMIN_APPLICATION' : { not: 'ADMIN_APPLICATION' } }) },
     orderBy, take: orders ? 10 : 30,
   });
   if (orders) {
@@ -84,9 +142,10 @@ async function processBatch(orders: boolean, now: Date) {
     const where = { id: item.id, attempts: item.attempts + 1 };
     let result: Delivery | void;
     try {
-      result = orders ? await deliverOrderNotice(item) : await deliverModeration(item);
+      result = orders ? await deliverOrderNotice(item) : await deliverModeration(item, now);
     } catch (error) {
       const api = error instanceof TelegramError ? error : null;
+      console.warn('[notice]', item.kind, api?.status ?? 'DELIVERY_FAILED');
       const replace = api?.uneditable && ['OFFERS','DIRECT_OPTIONS'].includes(item.kind);
       const permanent = orders && !replace && (api?.status === 403 || api?.status === 400);
       const seconds = api?.retryAfter ?? 60 * Math.min(60, 2 ** item.attempts);
@@ -119,7 +178,7 @@ async function processBatch(orders: boolean, now: Date) {
 
 export async function processModerationNotices(now = new Date()) {
   await reminders(now);
-  await processBatch(false, now);
+  await Promise.all([processBatch(false, now), processBatch(false, now, true)]);
 }
 
 export async function processOrderNotices(now = new Date()) {
@@ -127,20 +186,38 @@ export async function processOrderNotices(now = new Date()) {
   await processBatch(true, now);
 }
 
+let wake: (() => void) | undefined;
+export function wakeModerationWorker() {
+  wake?.();
+}
+
 export function startModerationWorker() {
+  // A large order broadcast must not delay a newly submitted application.
+  let active = true;
   let running = false;
-  const tick = async () => {
+  let requested = false;
+  let sendingOrders = false;
+  const moderate = async () => {
+    requested = true;
     if (running) return;
     running = true;
     try {
-      await Promise.all([
-        processModerationNotices().catch(() => console.error('Moderatsiya xabarlarini tekshirib bo‘lmadi.')),
-        processOrderNotices().catch(() => console.error('Buyurtma xabarlarini tekshirib bo‘lmadi.')),
-      ]);
-    }
-    finally { running = false; }
+      while (active && requested) {
+        requested = false;
+        await processModerationNotices().catch(() => console.error('Moderatsiya xabarlarini tekshirib bo‘lmadi.'));
+      }
+    } finally { running = false; }
   };
+  const tick = () => {
+    void moderate();
+    if (sendingOrders) return;
+    sendingOrders = true;
+    void processOrderNotices()
+      .catch(() => console.error('Buyurtma xabarlarini tekshirib bo‘lmadi.'))
+      .finally(() => { sendingOrders = false; });
+  };
+  wake = () => { void moderate(); };
   const timer = setInterval(tick, 10_000);
-  void tick();
-  return () => clearInterval(timer);
+  tick();
+  return () => { active = false; clearInterval(timer); wake = undefined; };
 }

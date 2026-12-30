@@ -14,7 +14,7 @@ exports.legacy = sql => {
 exports.run = async (ctx,{requests,logger}) => {
   ctx.guard();
   const db=ctx.prisma, req=requests(ctx), {record,finish}=logger();
-  const {processModerationNotices:tick}=require(path.join(ctx.back,'dist/services/moderationNotice.service.js'));
+  const {processModerationNotices:tick}=require(path.join(ctx.code,'services/moderationNotice.service'));
   const old=await db.masterProfile.findMany({orderBy:{id:'asc'}});
   record('V01',old.length===4 && old.every((p,i)=>p.id===uuid(10+i) && p.userId===uuid(i) &&
     p.verificationStatus===(i?statuses[i]:'DRAFT') && p.bio==='Saqlansin' && p.experienceYears===8 && !p.submittedAt));
@@ -29,6 +29,8 @@ exports.run = async (ctx,{requests,logger}) => {
     return session;
   }
   const admin=await account(1,'ADMIN'), second=await account(2,'ADMIN'), actor=await account(3), client=await account(4);
+  await db.user.update({where:{id:admin.user.id},data:{telegramId:process.env.TELEGRAM_ADMIN_CHAT_ID,
+    phoneVerifiedAt:new Date(),phoneVerificationMethod:'TELEGRAM_CONTACT'}});
   const categories=await Promise.all(['elektrik','santexnik'].map(slug=>db.category.create({data:{name:slug,slug}})));
   const m=(await req(actor,'POST','/auth/mode',{mode:'MASTER'})).d.user.masterProfile;
   const edit=async(body,status=200)=>req(actor,'PATCH','/masters/me/profile',body,status);
@@ -51,33 +53,35 @@ exports.run = async (ctx,{requests,logger}) => {
   record('V03',(await apply(403)).code==='PHONE_NOT_VERIFIED' && (await decide('APPROVED',null,409)).code==='INVALID_TRANSITION');
   for(const [i,u] of [actor,client].entries()) await db.user.update({where:{id:u.user.id},data:{
     telegramId:String(71000+i),phoneVerifiedAt:new Date(),phoneVerificationMethod:'TELEGRAM_CONTACT'}});
-  const complete={bio:'Elektrikman.',fullName:'Test Sinov',districts:['Namuna'],experienceYears:0,
+  const complete={bio:'Elektrikman.',fullName:'Test Sinov',regionCode:'1722',districtCodes:['1722203'],experienceYears:0,
     categoryIds:[categories[0].id],avatarUrl:await upload('avatars'),portfolioImages:[]};
-  for(const [key,value] of Object.entries({bio:null,fullName:'Ism',districts:[],experienceYears:null,categoryIds:[],avatarUrl:null})){
+  for(const [key,value] of Object.entries({bio:null,fullName:'Ism',experienceYears:null,categoryIds:[],avatarUrl:null})){
     await edit({...complete,[key]:value});
     assert.equal((await apply(400)).code,'PROFILE_INCOMPLETE');
   }
   record('V04',(await own()).verificationStatus==='DRAFT' && !await db.moderationNotice.count());
+  await edit({...complete,districtCodes:[]},400);
   await edit(complete);
   const submitted=await Promise.all([apply(null),apply(null)]);
   const first=await own();
   record('V05',first.verificationStatus==='PENDING' && first.submittedAt && first.portfolioImages.length===0 &&
     first.experienceProvided && (await list('PENDING'))[0].user.avatarUrl===complete.avatarUrl);
   record('V06',submitted.filter(x=>x.s===200).length===1 && submitted.some(x=>x.code==='ALREADY_SUBMITTED') &&
-    await db.moderationNotice.count()===1);
+    await db.moderationNotice.count()===2 && await db.moderationNotice.count({where:{kind:"ADMIN_APPLICATION"}})===1);
   record('V07',(await edit({bio:'O‘zgarish'},409)).code==='UNDER_REVIEW' &&
     (await patchUser({fullName:'Yangi Ism'},409)).code==='UNDER_REVIEW');
   await tick();
-  record('V08',ctx.calls.length===1 && ctx.calls[0].text.includes('24 soatdan 48') &&
-    ctx.calls[0].reply_markup.inline_keyboard[0][0].web_app.url.includes('moderation=client'));
+  const submission=ctx.calls.find(c=>c.chat_id!==process.env.TELEGRAM_ADMIN_CHAT_ID);
+  record('V08',ctx.calls.length===2 && submission.text.includes('24 soatdan 48') &&
+    submission.reply_markup.inline_keyboard[0][0].web_app.url.includes('moderation=client'));
   const diagnostics=async()=>JSON.stringify({calls:ctx.calls.length,rows:await db.moderationNotice.findMany({select:{kind:true,attempts:true,lastError:true,nextAttemptAt:true}})});
   const at=new Date(first.submittedAt).getTime(), hours=n=>new Date(at+n*3600000);
   await tick(hours(47));
-  assert.equal(ctx.calls.length,1);
+  assert.equal(ctx.calls.length,2);
   await Promise.all([tick(hours(49)),tick(hours(49))]);
   await tick(hours(50));
-  if(ctx.calls.length!==2) console.log(await diagnostics());
-  record('V09',ctx.calls.length===2 && ctx.calls[1].chat_id===process.env.TELEGRAM_ADMIN_CHAT_ID &&
+  if(ctx.calls.length!==3) console.log(await diagnostics());
+  record('V09',ctx.calls.length===3 && ctx.calls[2].chat_id===process.env.TELEGRAM_ADMIN_CHAT_ID &&
     await db.moderationNotice.count({where:{kind:'OVERDUE'}})===1);
   record('V10',(await own()).verificationStatus==='PENDING' && !await db.moderationDecision.count());
   await db.masterProfile.update({where:{id:m.id},data:{submittedAt:new Date(Date.now()-49*3600000)}});
@@ -108,21 +112,21 @@ exports.run = async (ctx,{requests,logger}) => {
     retry.attempts===1 && retry.lastError==='DELIVERY_FAILED' && !retry.sentAt);
   ctx.telegramMock.fail=false;
   await tick();
-  assert.equal(ctx.calls.length,5,await diagnostics());
+  assert.equal(ctx.calls.length,7,await diagnostics());
   await tick(new Date(Date.now()+65000));
   await tick(new Date(Date.now()+66000));
-  record('V17',ctx.calls.length===6 && ctx.calls.at(-1).text.includes('Bo‘shman') &&
+  record('V17',ctx.calls.length===8 && ctx.calls.at(-1).text.includes('Bo‘shman') &&
     (await db.moderationNotice.findUnique({where:{id:retry.id}})).attempts===2);
-  const job=async u=>(await req(u,'POST','/orders',{categoryId:categories[0].id,district:'Namuna',title:'Chiroq o‘rnatish',description:'Sinov uchun buyurtma'},201)).d.order;
+  const job=async u=>(await req(u,'POST','/orders',{categoryId:categories[0].id,regionCode:'1722',districtCode:'1722203',title:'Chiroq o‘rnatish',description:'Sinov uchun buyurtma'},201)).d.order;
   const order=await job(client);
   const bid=http=>req(actor,'POST','/orders/'+order.id+'/offers',{proposedPrice:70000,estimatedArrival:'Bir soat'},http);
   record('V18',(await bid(403)).code==='MASTER_UNAVAILABLE');
   await available();
   const photo=await upload('portfolio');
-  await edit({portfolioImages:[photo],experienceYears:8,districts:['Toshkent','Namuna'],bio:'Yangi bio'});
+  await edit({portfolioImages:[photo],experienceYears:8,regionCode:'1722',districtCodes:['1722203','1722214'],bio:'Yangi bio'});
   record('V19',(await own()).verificationStatus==='APPROVED' && (await own()).portfolioImages[0]===photo);
   await edit({portfolioImages:[]});
-  for(const data of [{avatarUrl:null},{categoryIds:[]},{bio:null},{districts:[]},{experienceYears:null}]) await edit(data,400);
+  for(const data of [{avatarUrl:null},{categoryIds:[]},{bio:null},{regionCode:'1722',districtCodes:[]},{experienceYears:null}]) await edit(data,400);
   record('V20',(await own()).verificationStatus==='APPROVED' && !(await own()).portfolioImages.length);
   await decide('BLOCKED','Sabab sinovi');
   await tick();
@@ -168,8 +172,10 @@ exports.run = async (ctx,{requests,logger}) => {
   record('V29',row.status==='MATCHED' && row.selectedOfferId===f.id && (await own()).verificationStatus==='APPROVED');
   await tick();
   const kinds=await db.moderationNotice.findMany({where:{sentAt:{not:null}}});
-  record('V30',['SUBMITTED','RESUBMITTED','APPROVED','REJECTED','BLOCKED','UNBLOCKED','OVERDUE']
-    .every(kind=>kinds.some(n=>n.kind===kind)) && !await db.moderationNotice.count({where:{orderId:null,sentAt:null}}));
+  const stale=await db.moderationNotice.findMany({where:{orderId:null,cancelledAt:{not:null}}});
+  assert(stale.length===3 && stale.every(n=>n.kind==='ADMIN_APPLICATION' && !n.sentAt));
+  record('V30',['ADMIN_APPLICATION','SUBMITTED','RESUBMITTED','APPROVED','REJECTED','BLOCKED','UNBLOCKED','OVERDUE']
+    .every(kind=>kinds.some(n=>n.kind===kind)) && !await db.moderationNotice.count({where:{orderId:null,sentAt:null,cancelledAt:null}}));
   await req(client,'PATCH','/orders/'+order.id+'/close',{status:'COMPLETED'});
   await req(client,'POST','/reviews',{orderId:order.id,rating:5,comment:'Yaxshi xizmat'},201);
   const result=await own();

@@ -8,6 +8,7 @@ import {
 } from '../validators/admin.validator';
 
 import { expireOverdueOrders } from '../utils/orderExpiry';
+import { profileAreas, orderArea, checkAreaFilter } from './areas.service';
 import { reviewWindow } from './moderationNotice.service';
 
 export async function listComplaints(page: number) {
@@ -43,6 +44,7 @@ export async function listMasters(query: AdminListMastersQuery) {
   const skip = (page - 1) * limit;
 
   const where: Prisma.MasterProfileWhereInput = {
+    id: query.profileId,
     verificationStatus: status === 'OVERDUE' ? 'PENDING' : { not: 'DRAFT', ...(status && { equals: status }) },
     ...(status === 'OVERDUE' && { submittedAt: { lt: new Date(Date.now() - reviewWindow) } }),
     ...(search
@@ -63,7 +65,7 @@ export async function listMasters(query: AdminListMastersQuery) {
         userId: true,
         bio: true,
         experienceYears: true,
-        districts: true,
+        districts: true, ...profileAreas,
         portfolioImages: true,
         isAvailable: true,
         verificationStatus: true,
@@ -139,7 +141,9 @@ export async function listOrders(query: AdminListOrdersQuery) {
   const { status, categoryId, district, unansweredOnly, page, limit } = query;
   const skip = (page - 1) * limit;
 
+  await checkAreaFilter(query);
   const where: Prisma.OrderWhereInput = {
+    regionCode: query.regionCode, districtCode: query.districtCode,
     ...(status ? { status } : {}),
     ...(categoryId ? { categoryId } : {}),
     ...(district ? { district } : {}),
@@ -152,7 +156,7 @@ export async function listOrders(query: AdminListOrdersQuery) {
       select: {
         id: true, type: true,
         title: true,
-        district: true,
+        district: true, ...orderArea,
         preferredTime: true,
         status: true,
         maxOffers: true,

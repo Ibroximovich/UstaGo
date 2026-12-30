@@ -1,11 +1,9 @@
+import { AreaPicker } from '@/components/AreaPicker';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
-  MapPin,
-  Plus,
   Save,
   Trash2,
-  X,
 } from 'lucide-react';
 import { ApplicationStatus } from '@/components/masters/ApplicationStatus';
 import { Link, useNavigate } from 'react-router-dom';
@@ -17,7 +15,6 @@ import {
   type SelectedImageFile,
 } from '@/components/masters/ImageFilePicker';
 import {
-  Badge,
   Button,
   Card,
   EmptyState,
@@ -57,8 +54,8 @@ export function MasterProfileEditPage() {
   const [bio, setBio] = useState('');
   const [experienceYears, setExperienceYears] = useState('0');
   const [selectedCategoryIds, setSelectedCategoryIds] = useState<string[]>([]);
-  const [districts, setDistricts] = useState<string[]>([]);
-  const [districtDraft, setDistrictDraft] = useState('');
+  const [regionCode, setRegionCode] = useState('');
+  const [districtCodes, setDistrictCodes] = useState<string[]>([]);
 
   // Existing & newly selected avatar
   const [existingAvatarUrl, setExistingAvatarUrl] = useState<string | null>(null);
@@ -91,7 +88,8 @@ export function MasterProfileEditPage() {
       setBio(p.bio ?? '');
       setExperienceYears(p.experienceProvided ? String(p.experienceYears) : '');
       setSelectedCategoryIds(p.categories.map((c) => c.id));
-      setDistricts(p.districts);
+      setRegionCode(p.regionCode ?? '');
+      setDistrictCodes(p.serviceAreas?.map(area => area.districtCode) ?? []);
       setExistingAvatarUrl(p.user.avatarUrl ?? null);
       setAvatarFile(null);
       setRemoveAvatar(false);
@@ -112,15 +110,6 @@ export function MasterProfileEditPage() {
     setSelectedCategoryIds((prev) =>
       prev.includes(catId) ? prev.filter((id) => id !== catId) : [...prev, catId],
     );
-  };
-
-  const addDistrict = () => {
-    const trimmed = districtDraft.trim();
-    if (trimmed.length < 2) return;
-    if (!districts.includes(trimmed)) {
-      setDistricts((prev) => [...prev, trimmed]);
-    }
-    setDistrictDraft('');
   };
 
   const handleSelectAvatar = (file: File) => {
@@ -189,12 +178,13 @@ export function MasterProfileEditPage() {
     !profile?.user.phoneVerifiedAt && 'Tasdiqlangan telefon',
     !selectedCategoryIds.length && 'Mutaxassislik',
     (!experienceYears.trim() || !Number.isInteger(Number(experienceYears)) || Number(experienceYears)<0 || Number(experienceYears)>70) && 'Ish tajribasi',
-    !districts.length && 'Xizmat hududi',
+    (!regionCode || !districtCodes.length) && 'Xizmat hududi',
     !bio.trim() && 'O‘zingiz haqingizda',
   ].filter(Boolean);
   const draft = profile?.verificationStatus === 'DRAFT' || profile?.verificationStatus === 'REJECTED';
   const handleSave = async (submit: boolean) => {
     if (saving || !profile) return;
+    if (!regionCode || !districtCodes.length) return toast.error('Viloyat va kamida bitta xizmat hududini tanlang.');
     if (submit && missing.length) return toast.error('To‘ldiring. ' + missing.join(', '));
     if (!draft && missing.length) return toast.error('Majburiy maydonlarni to‘ldiring.');
     if (fullName.trim() && fullName.trim().length < 2) return toast.error('Ism kamida ikki belgidan iborat bo‘lsin.');
@@ -227,7 +217,8 @@ export function MasterProfileEditPage() {
         bio: bio.trim() || null,
         ...(fullName.trim() && { fullName: fullName.trim() }),
         experienceYears: experienceYears.trim() ? exp : null,
-        districts,
+        regionCode,
+        districtCodes,
         portfolioImages: nextPortfolioImages,
         categoryIds: selectedCategoryIds,
       });
@@ -382,50 +373,13 @@ export function MasterProfileEditPage() {
           </div>
         </Card>
 
-        {/* Districts */}
         <Card className="space-y-3">
-          <h2 className="text-base font-bold text-slate-900">Xizmat ko‘rsatadigan tumanlar</h2>
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <Input maxLength={100}
-              placeholder="Masalan: Chilonzor"
-              value={districtDraft}
-              onChange={(e) => setDistrictDraft(e.target.value)}
-              leftAddon={<MapPin className="h-4 w-4" />}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  addDistrict();
-                }
-              }}
-            />
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={addDistrict}
-              leftIcon={<Plus className="h-4 w-4" />}
-              className="shrink-0"
-            >
-              Qo‘shish
-            </Button>
-          </div>
-
-          {districts.length > 0 && (
-            <div className="flex flex-wrap gap-2 pt-1">
-              {districts.map((district) => (
-                <Badge key={district} variant="neutral" className="gap-1.5 py-1.5 pl-3 pr-1.5">
-                  <span>{district}</span>
-                  <button
-                    type="button"
-                    aria-label={`${district} tumanini o‘chirish`}
-                    onClick={() => setDistricts((prev) => prev.filter((d) => d !== district))}
-                    className="inline-flex h-11 w-11 items-center justify-center rounded-full hover:bg-slate-200"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </Badge>
-              ))}
-            </div>
+          <h2 className="font-semibold text-slate-900">Xizmat hududi</h2>
+          {!profile.regionCode && profile.districts.length > 0 && (
+            <p className="text-sm text-amber-800">Avvalgi hududlaringizni aniqlashtiring — {profile.districts.join(', ')}</p>
           )}
+          <AreaPicker multiple regionCode={regionCode} codes={districtCodes}
+            onChange={(region, codes) => { setRegionCode(region); setDistrictCodes(codes); }} />
         </Card>
 
         {/* Portfolio Images */}

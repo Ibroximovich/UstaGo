@@ -23,7 +23,7 @@ exports.run=async(ctx,{requests,initData,logger})=>{
     return db.user.create({data:{fullName:i===1?'Akmal Karimov':'Sinov '+i,role:i?'MASTER':'CLIENT',
       preferredMode:i?'MASTER':'CLIENT',phone:'+99800077'+String(i).padStart(4,'0'),passwordHash:'unused',
       telegramId:String(77000+i),phoneVerifiedAt:new Date(),phoneVerificationMethod:'TELEGRAM_CONTACT',...user,
-      masterProfile:{create:{verificationStatus:'APPROVED',isAvailable:true,districts:['Chilonzor'],...extra,
+      masterProfile:{create:{verificationStatus:'APPROVED',isAvailable:true,districts:['Chilonzor tumani'],regionCode:'1726',serviceAreas:{create:{districtCode:'1726294'}},...extra,
         categories:{create:{categoryId:water.id}}}}},include:{masterProfile:true}});
   }
   const login=async i=>(await req(null,'POST','/auth/telegram',{initData:initData(77000+i,Math.floor(Date.now()/1000))})).d;
@@ -40,7 +40,7 @@ exports.run=async(ctx,{requests,initData,logger})=>{
   const password='StageSeven!123',phone='+998000770099';
   await db.user.update({where:{phone},data:{passwordHash:await require(path.join(ctx.back,'node_modules/bcryptjs')).hash(password,8)}});
   const admin=(await req(null,'POST','/auth/login',{phone,password})).d;
-  const plain={categoryId:water.id,title:'Kran buzilgan',district:'Chilonzor',description:'MAXFIY',preferredTime:'NOW',locationLat:41.3,locationLng:69.25};
+  const plain={categoryId:water.id,title:'Kran buzilgan',regionCode:'1726',districtCode:'1726294',description:'MAXFIY',preferredTime:'NOW',locationLat:41.3,locationLng:69.25};
   const input=()=>({...plain,requestId:randomUUID(),type:'DIRECT',targetMasterId:ctx.target});
   const job=async(data=input())=>(await req(client,'POST','/orders',data,201)).d.order;
   const detail=async(who,o,status=200)=>(await req(who,'GET','/orders/'+o.id+'?preview=1',undefined,status)).d?.order;
@@ -77,7 +77,7 @@ exports.run=async(ctx,{requests,initData,logger})=>{
   for(const [user,status] of [[busy,409],[blocked,409],[inactive,409],[self,403]]){
     await req(client,'POST','/orders',{...input(),targetMasterId:user.masterProfile.id},status);
   }
-  for(const patch of [{locationLat:42},{locationLat:undefined,locationLng:undefined,district:'Sergeli'}]){
+  for(const patch of [{locationLat:42},{locationLat:undefined,locationLng:undefined,districtCode:'1726283'}]){
     assert.equal((await req(client,'POST','/orders',{...input(),...patch},409)).code,'OUTSIDE_SERVICE_AREA');
   }
   const category=(await req(client,'GET','/categories')).d;

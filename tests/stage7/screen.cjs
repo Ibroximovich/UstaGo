@@ -27,7 +27,12 @@ module.exports=async function directScreens(){
     if(button('Elektrik'))throw Error('wrong specialty');
     await click('Kran buzilgan');
     fill('textarea','UI test');
-    fill('input[placeholder*="Chilonzor"]','Chilonzor');
+    await wait(()=>doc().querySelector('[name=regionCode]'),'regions');
+    const region=doc().querySelector('[name=regionCode]');
+    region.value='1726';
+    region.dispatchEvent(new (frame.contentWindow.Event)('change',{bubbles:true}));
+    await wait(()=>doc().querySelector('input[value="1726294"]'),'districts');
+    doc().querySelector('input[value="1726294"]').click();
     await click('Shaxsiy so‘rov yuborish');
     await wait(()=>button('Boshqa ustalarni qidirish') && has('Shaxsiy so‘rov'),'created');
     const id=win().location.pathname.split('/').pop();

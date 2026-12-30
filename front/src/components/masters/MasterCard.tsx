@@ -87,6 +87,7 @@ export function MasterCard({ master }: { master: PublicMaster }) {
       <div className="flex items-center gap-1.5 text-xs text-slate-500">
         <MapPin className="h-3.5 w-3.5 shrink-0 text-slate-400" />
         <span className="truncate">
+          {master.region && master.region.name + ', '}
           {visibleDistricts.length > 0
             ? `${visibleDistricts.join(', ')}${extraDistrictsCount > 0 ? ` +${extraDistrictsCount}` : ''}`
             : 'Tuman ko‘rsatilmagan'}

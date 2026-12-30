@@ -3,6 +3,7 @@ import { prisma } from '../config/prisma';
 import { AppError } from '../utils/appError';
 import { ListMastersQuery, UpdateMasterAvailabilityInput, UpdateMasterProfileInput } from '../validators/master.validator';
 
+import { profileAreas, checkAreaFilter, validateAreas } from './areas.service';
 import { lockProfile, validName } from './moderation.service';
 
 const completed = { select: { offers: { where: { selectedForOrder: { status: 'COMPLETED' } } } } } as const;
@@ -28,7 +29,7 @@ const publicMasterSelect = {
   id: true,
   bio: true,
   experienceYears: true,
-  districts: true,
+  districts: true, ...profileAreas,
   portfolioImages: true,
   isAvailable: true,
   verificationStatus: true,
@@ -74,7 +75,7 @@ const ownMasterProfileSelect = {
   userId: true,
   bio: true,
   experienceYears: true,
-  districts: true,
+  districts: true, ...profileAreas,
   portfolioImages: true,
   isAvailable: true,
   verificationStatus: true,
@@ -145,6 +146,9 @@ export async function listPublicMasters(query: ListMastersQuery) {
     };
   }
 
+  await checkAreaFilter(query);
+  if (query.regionCode) where.regionCode = query.regionCode;
+  if (query.districtCode) where.serviceAreas = { some: { districtCode: query.districtCode } };
   if (district) {
     where.districts = { has: district };
   }
@@ -159,6 +163,9 @@ export async function listPublicMasters(query: ListMastersQuery) {
 
   if (search) {
     where.OR = [
+      { region: { name: { contains: search, mode: 'insensitive' } } },
+      { serviceAreas: { some: { district: { name: { contains: search, mode: 'insensitive' } } } } },
+      { categories: { some: { category: { isActive: true, name: { contains: search, mode: 'insensitive' } } } } },
       {
         user: {
           fullName: {
@@ -256,7 +263,7 @@ export async function applyProfileEdit(tx: Prisma.TransactionClient, userId: str
   const recheck = status === 'APPROVED' && (identityChanged || categoriesChanged);
   if (status === 'APPROVED') {
     if ((input.fullName !== undefined && !validName(input.fullName)) || input.avatarUrl === null ||
-        input.categoryIds?.length === 0 || input.districts?.length === 0 ||
+        input.categoryIds?.length === 0 || input.districtCodes?.length === 0 ||
         (input.bio !== undefined && !input.bio?.trim()) || input.experienceYears === null) {
       throw AppError.badRequest('Majburiy ma’lumotni olib tashlab bo‘lmaydi.', undefined, 'PROFILE_INCOMPLETE');
     }
@@ -321,7 +328,16 @@ export async function applyProfileEdit(tx: Prisma.TransactionClient, userId: str
     updateData.experienceYears = input.experienceYears ?? 0;
     updateData.experienceProvided = input.experienceYears !== null;
   }
-  if (input.districts !== undefined) updateData.districts = input.districts;
+  if (input.regionCode && input.districtCodes) {
+    const areas = await validateAreas(tx, input.regionCode, input.districtCodes);
+    await tx.masterServiceArea.deleteMany({ where: { masterId: existing.id } });
+    await tx.masterProfile.update({
+      where: { id: existing.id }, data: { regionCode: input.regionCode, districts: areas.map(d=>d.name) },
+    });
+    await tx.masterServiceArea.createMany({ data: areas.map(d => ({
+      masterId: existing.id, districtCode: d.code, regionCode: d.regionCode,
+    })) });
+  }
   if (input.portfolioImages !== undefined) updateData.portfolioImages = input.portfolioImages;
 
   if (Object.keys(updateData).length > 0) {

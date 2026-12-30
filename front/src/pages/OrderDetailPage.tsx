@@ -305,7 +305,7 @@ export function OrderDetailPage() {
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-slate-100 pt-4 text-xs text-slate-600">
           <span className="inline-flex items-center gap-1.5">
             <MapPin className="h-4 w-4 text-slate-400" />
-            {order.district}
+            {order.area && order.area.region.name + ', '}{order.district}
           </span>
           <span className="inline-flex items-center gap-1.5">
             <Clock className="h-4 w-4 text-slate-400" />
@@ -317,6 +317,7 @@ export function OrderDetailPage() {
           </span>
         </div>
 
+        {order.address && <p className="break-words text-sm text-slate-700">Manzil: {order.address}</p>}
         {/* Client phone visibility (ONLY when backend sends phone) */}
         {isMaster && order.client?.phone && (
           <div className="flex flex-col gap-3 rounded-card border border-emerald-200 bg-emerald-50 p-4 sm:flex-row sm:items-center sm:justify-between">
@@ -606,7 +607,7 @@ export function OrderDetailPage() {
             <label className="flex min-h-11 cursor-pointer items-start gap-3 border-t border-slate-200 pt-3">
               <input type="checkbox" name="shareContact" checked={shareContact} disabled={actionLoading}
                 onChange={event => setShareContact(event.target.checked)} className="h-5 w-5 shrink-0 accent-primary-600" />
-              <span>Ish davomida telefon raqamimni{order.locationLat != null ? ' va aniq lokatsiyamni' : ''} faqat tanlangan ustaga ko‘rsatishga roziman.</span>
+              <span>Ish davomida telefon raqamimni{order.address ? ', manzilimni' : ''}{order.locationLat != null ? ' va aniq lokatsiyamni' : ''} faqat tanlangan ustaga ko‘rsatishga roziman.</span>
             </label>
           </div>
         )}

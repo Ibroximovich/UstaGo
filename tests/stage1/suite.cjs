@@ -8,7 +8,9 @@ const {setTimeout:pause} = require('node:timers/promises');
 // Only synthetic fixtures, never copied from a seed or an existing account.
 const password='StageOne!452';
 const phone=i=>'+99800000'+String(i).padStart(4,'0');
-const place='Sinovobod', other='Namuna';
+const place='Chilonzor tumani', other='Uchtepa tumani';
+const primaryArea={regionCode:'1726',districtCode:'1726294'};
+const otherArea={regionCode:'1726',districtCode:'1726262'};
 const text='Sinov uchun oshxonadagi suv quvuri';
 const coords={locationLat:41.31234,locationLng:69.21234};
 function requests({api}) {
@@ -80,7 +82,7 @@ async function fixtures(ctx,record) {
   const profile=async (i,body)=> (await req(m[i],body?'PATCH':'GET','/masters/me/profile',body)).d.profile;
   const toggle=async (i,isAvailable)=> (await req(m[i],'PATCH','/masters/me/availability',{isAvailable})).d.profile;
   const denied = await req(a,'POST','/orders',{categoryId:cats[0].id,title:'Suv oqyapti',description:text,
-    district:place,preferredTime:'TODAY'},null);
+    ...primaryArea,preferredTime:'TODAY'},null);
   record('P04',denied.s===403 && denied.code==='PHONE_NOT_VERIFIED' && await db.order.count()===0 &&
     !(await mine(a)).phoneVerifiedAt,'U04 before verification '+denied.s);
   // Prepare verified identities only after proving the unverified account cannot order.
@@ -94,7 +96,7 @@ async function fixtures(ctx,record) {
     avatar.append('files',new Blob([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64')],{type:'image/png'}),'a.png');
     const avatarUrl=(await req(m[i],'POST','/uploads',avatar,201)).d.urls[0];
     const p=await profile(i,{avatarUrl,fullName:m[i].user.fullName+' Sinov',bio:'Sinov mutaxassisi '+i,experienceYears:i+2,
-      districts:i===0?[place,other]:[i%2?other:place],categoryIds:[cats[i===4?1:0].id]});
+      regionCode:'1726',districtCodes:i===0?['1726294','1726262']:[i%2?'1726262':'1726294'],categoryIds:[cats[i===4?1:0].id]});
     if(i===0)record('M01',p.districts.length===2 && p.categories[0].id===cats[0].id && p.experienceYears===2);
     await req(m[i],'POST','/masters/me/submit');
     if(i<5)await verify(i,'APPROVED');
@@ -222,7 +224,7 @@ exports.run=async ctx=>{
   await toggle(3,true);
   await toggle(6,true);
   // The upcoming competing bidders serve the test order districts.
-  for (const i of [1,3,4,5]) await profile(i,{districts:[place,other]});
+  for (const i of [1,3,4,5]) await profile(i,{regionCode:'1726',districtCodes:['1726294','1726262']});
   const same=[0,1,2,3,5,6].map(i=>m[i]);
   t('M04',(await catalog('categorySlug=santexnik&isAvailable=true')).pagination.total===6);
   const f=new FormData();
@@ -234,7 +236,7 @@ exports.run=async ctx=>{
   await profile(0,{portfolioImages:[url]});
   t('M05',fs.readFileSync(path.join(ctx.tmp,url)).equals(bytes) && (await pub()).portfolioImages[0]===url);
   const order=async (_scenario,extra={},actor=a)=>(await req(actor,'POST','/orders',
-    {title:extra.categoryId===power.id?'Chiroq o‘rnatish':'Suv oqyapti',description:text,categoryId:water.id,district:place,preferredTime:'TODAY',...extra},201)).d.order;
+    {title:extra.categoryId===power.id?'Chiroq o‘rnatish':'Suv oqyapti',description:text,categoryId:water.id,...primaryArea,preferredTime:'TODAY',...extra},201)).d.order;
   const detail=async (o,u=a)=>(await get(u,'/orders/'+o.id)).order;
   const state=o=>db.order.findUniqueOrThrow({where:{id:o.id},include:{offers:true,review:true}});
   const bid=(o,u,price=150000)=>attempt(u,'POST','/orders/'+o.id+'/offers',{proposedPrice:price,estimatedArrival:'25 daqiqa',comment:'Sinov taklifi'});
@@ -245,8 +247,8 @@ exports.run=async ctx=>{
   const feed=async (u,q='')=> (await get(u,'/orders/feed?limit=50'+q)).items;
   const history=async u=> (await get(u,'/offers/my?limit=50')).items;
   const live=await order('Sinov asosiy',coords);
-  const electric=await order('Elektrik sinov',{categoryId:power.id,district:other,preferredTime:'NOW'},b);
-  const blank=await order('Javobsiz sinov',{district:other,preferredTime:'TOMORROW'});
+  const electric=await order('Elektrik sinov',{categoryId:power.id,...otherArea,preferredTime:'NOW'},b);
+  const blank=await order('Javobsiz sinov',{...otherArea,preferredTime:'TOMORROW'});
   const valid=await state(live);
   t('C09',live.title==='Suv oqyapti' && valid.title===live.title && valid.description===text && valid.district===place && valid.categoryId===water.id && valid.maxOffers===5 && valid.clientId===a.user.id);
   const ttlMatches=(o,h)=>Math.abs((Date.parse(o.expiresAt)-Date.parse(o.createdAt))/3600000-h)<0.01;
@@ -318,7 +320,7 @@ exports.run=async ctx=>{
   await db.order.update({where:{id:late.id},data:{status:'OPEN'}});
   row=await state(late);
   assert.equal(row.status,'OPEN');
-  const stop=require(path.join(ctx.back,'dist/utils/orderExpiry.js')).startOrderExpiryScheduler(100);
+  const stop=require(path.join(ctx.code,'utils/orderExpiry')).startOrderExpiryScheduler(100);
   try {
     for(let i=0;i<30 && row.status!=='EXPIRED';i++){await pause(100);row=await state(late);}
     t('X02',row.status==='EXPIRED','after scheduler '+row.status);

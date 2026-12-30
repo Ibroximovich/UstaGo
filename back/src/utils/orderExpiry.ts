@@ -49,8 +49,8 @@ export function startOrderExpiryScheduler(intervalMs = 60_000): () => void {
       if (expiredCount > 0) {
         console.log(`[OrderExpiry] Marked ${expiredCount} overdue order(s) as EXPIRED.`);
       }
-    } catch (error) {
-      console.error('[OrderExpiry] Failed to expire overdue orders:', error);
+    } catch {
+      console.error('[OrderExpiry] Failed to expire overdue orders');
     } finally {
       isRunning = false;
     }

@@ -14,7 +14,7 @@ exports.legacy = (back, sql) => {
   sql(`INSERT INTO users(id,full_name,phone,password_hash,role,updated_at)
        VALUES ('${uuid(1)}','Sinov usta','${oldPhone}','${hash}','MASTER',now());
        INSERT INTO master_profiles(id,user_id,verification_status,districts,updated_at)
-       VALUES ('${uuid(2)}','${uuid(1)}','APPROVED',ARRAY['Namuna'],now());
+       VALUES ('${uuid(2)}','${uuid(1)}','APPROVED',ARRAY['Bandixon'],now());
        INSERT INTO categories(id,name,slug,updated_at) VALUES ('${uuid(3)}','Elektrik','elektrik',now());
        INSERT INTO master_categories(master_profile_id,category_id) VALUES ('${uuid(2)}','${uuid(3)}');
        INSERT INTO orders(id,client_id,category_id,title,description,district,expires_at,updated_at)
@@ -76,7 +76,7 @@ exports.run = async (ctx, { requests, initData, logger }) => {
   await contact(8,oldId,phone);
   record('B05',!await lookup(oldId) && await db.user.count()===3 && !await db.telegramLink.count());
 
-  const jobBody={categoryId:uuid(3),title:'Chiroq o‘rnatish',description:'Sinov uchun tavsif',district:'Namuna'};
+  const jobBody={categoryId:uuid(3),title:'Chiroq o‘rnatish',description:'Sinov uchun tavsif',regionCode:'1722',districtCode:'1722203'};
   const job=(actor,status=201)=>req(actor,'POST','/orders',jobBody,status);
   const bid=(actor,o,status)=>req(actor,'POST','/orders/'+o.id+'/offers',{ proposedPrice:10000,estimatedArrival:'Bir soat' },status);
   const web=(await req(null,'POST','/auth/login',{phone:oldPhone,password})).d;
@@ -124,7 +124,8 @@ exports.run = async (ctx, { requests, initData, logger }) => {
   record('B13',(await job(actor)).d.order.clientId===created.id);
   record('B14',(await bid(actor,other,403)).code==='MASTER_NOT_APPROVED' &&
     (await req(actor,'GET','/orders/feed',undefined,403)).code==='MASTER_NOT_APPROVED');
-  const status=s=>db.masterProfile.update({where:{id:master.id},data:{verificationStatus:s,districts:['Namuna']}});
+  const status=s=>db.masterProfile.update({where:{id:master.id},data:{verificationStatus:s}});
+  await req(actor,'PATCH','/masters/me/profile',{regionCode:'1722',districtCodes:['1722203']});
   await status('APPROVED');
   await req(actor,'PATCH','/masters/me/availability',{isAvailable:true});
   await db.masterCategory.create({data:{masterProfileId:master.id,categoryId:uuid(3)}});
@@ -168,9 +169,11 @@ exports.run = async (ctx, { requests, initData, logger }) => {
   await req(null,'POST','/auth/register',{phone:'+998000002104',role:'ADMIN',password,fullName:'Test'},400);
   await req(web,'GET','/admin/stats',undefined,403);
   await contact(10,id+2,adminPhone);
+  await auth(id+2,409);
+  await link(id+2,{password:'invalid'},401);
+  assert.equal((await link(id+2,{},200)).d.user.id,admin.id);
+  assert.equal((await auth(id+2)).d.user.role,'ADMIN');
   await link(id+2,{},403);
-  await db.user.update({where:{id:admin.id},data:{telegramId:String(id+2)}});
-  await auth(id+2,403);
   record('B19',adminSession.user.role==='ADMIN' && !await db.telegramLink.count() &&
     await db.user.count({where:{role:'ADMIN'}})===1 && !await db.masterProfile.count({where:{userId:admin.id}}));
   const duplicate=()=>contact(11,id+3,'+998000002105');

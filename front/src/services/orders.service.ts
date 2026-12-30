@@ -40,13 +40,15 @@ export async function getMyOrders(params: {
 }
 
 export async function getOrdersFeed(params: {
-  district?: string;
+  regionCode?: string;
+  districtCode?: string;
   categoryId?: string;
   page?: number;
   limit?: number;
 } = {}): Promise<PaginatedResult<OrderItem>> {
   const sp = new URLSearchParams();
-  if (params.district) sp.set('district', params.district);
+  if (params.regionCode) sp.set('regionCode', params.regionCode);
+  if (params.districtCode) sp.set('districtCode', params.districtCode);
   if (params.categoryId) sp.set('categoryId', params.categoryId);
   if (params.page) sp.set('page', String(params.page));
   if (params.limit) sp.set('limit', String(params.limit));

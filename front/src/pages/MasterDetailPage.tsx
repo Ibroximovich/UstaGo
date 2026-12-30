@@ -237,6 +237,7 @@ export function MasterDetailPage() {
             <MapPin className="h-4 w-4" />
             Xizmat ko‘rsatadigan tumanlar
           </h2>
+          {master.region && <p className="mb-2 text-sm text-slate-700">{master.region.name}</p>}
           {master.districts.length > 0 ? (
             <div className="flex flex-wrap gap-2">
               {master.districts.map((district) => (

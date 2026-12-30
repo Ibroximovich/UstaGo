@@ -84,7 +84,7 @@ export function errorHandler(
   }
 
   if (statusCode >= 500) {
-    console.error('[Unhandled Error]', err);
+    console.error('[Unhandled Error]', code);
   }
 
   const payload: {

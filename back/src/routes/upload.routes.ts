@@ -69,7 +69,7 @@ export const orderUpload = multer({
   limits: {
     // Busboy raises LIMIT_FILE_SIZE when the configured byte count is reached.
     fileSize: Math.min(env.MAX_FILE_SIZE_MB, 5) * 1024 * 1024 + 1,
-    files: 5, fields: 12, fieldSize: 8192,
+    files: 5, fields: 14, fieldSize: 8192,
   },
   fileFilter: (_req, file, cb) => {
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.mimetype)) {

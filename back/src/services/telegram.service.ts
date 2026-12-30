@@ -67,7 +67,13 @@ async function processUpdate(tx: Prisma.TransactionClient, updateId: number, msg
   const select = { id: true, phone: true, telegramId: true, phoneVerifiedAt: true, role: true, isActive: true };
   const linked = await tx.user.findUnique({ where: { telegramId }, select });
   const conflict = { text: 'Hisobni bog‘lab bo‘lmadi. Avvalgi hisobingizni tekshiring.' };
-  if (linked && (!linked.isActive || linked.role === 'ADMIN')) return conflict;
+  if (linked && !linked.isActive) return conflict;
+  // Administrators may sign in, but the self-service number-change flow is not for admins.
+  if (linked?.role === 'ADMIN' && linked.phoneVerifiedAt) {
+    return msg.text === '/start' || (msg.contact?.user_id === msg.from.id &&
+      normalizePhone(msg.contact.phone_number) === linked.phone)
+      ? openApp('Administrator hisobingiz bog‘langan.') : conflict;
+  }
   if (linked?.phoneVerifiedAt && (msg.text === '/phone' || msg.text === '/start change_phone')) {
     const intent = { userId: linked.id, phone: linked.phone, expiresAt: new Date(Date.now() + 600_000) };
     await tx.telegramLink.upsert({ where: { telegramId }, create: { telegramId, ...intent }, update: intent });
@@ -108,7 +114,7 @@ async function processUpdate(tx: Prisma.TransactionClient, updateId: number, msg
   if (linked && linked.phone !== phone) return conflict;
   const owner = await tx.user.findUnique({ where: { phone }, select });
   if (owner) {
-    if (!owner.isActive || owner.role === 'ADMIN' || (owner.telegramId && owner.telegramId !== telegramId)) {
+    if (!owner.isActive || (owner.telegramId && owner.telegramId !== telegramId)) {
       return conflict;
     }
     if (owner.telegramId === telegramId && owner.phoneVerifiedAt) return openApp('Raqam tasdiqlangan.');

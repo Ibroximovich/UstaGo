@@ -172,10 +172,19 @@ export function ModeButtons({ first = false }: { first?: boolean }) {
 export function AccountEntry({ children }: { children: ReactNode }) {
   const { entry, retry, user, logout, switchMode } = useAuth();
   const navigate = useNavigate();
+  const adminLaunch = useRef(Boolean(telegramLaunch));
+  useEffect(() => {
+    if (!adminLaunch.current || entry !== 'ready' || !user) return;
+    adminLaunch.current = false;
+    if (user.role !== 'ADMIN') return;
+    const id = new URLSearchParams(window.location.search).get('application');
+    const target = id && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id) ? '?application=' + id : '';
+    navigate('/admin' + target, { replace: true });
+  }, [entry, user, navigate]);
   const orderLink = useRef(telegramLaunch ? new URLSearchParams(window.location.search).get('orderId') : null);
   useEffect(() => {
     const id = orderLink.current;
-    if (entry !== 'ready' || !user?.preferredMode || !id ||
+    if (user?.role === 'ADMIN' || entry !== 'ready' || !user?.preferredMode || !id ||
         !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)) return;
     orderLink.current = null;
     const action = new URLSearchParams(window.location.search).get('directAction');

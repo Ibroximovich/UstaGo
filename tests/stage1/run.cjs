@@ -18,11 +18,12 @@ const secret = () => crypto.randomBytes(24).toString('hex');
 const pw = secret();
 const host = '127.0.0.1', dbName = 'ustatop_test';
 const ui = process.argv.includes('--ui');
+const areas = process.argv.includes('--areas');
 const stage8 = process.argv.includes('--stage8');
 const stage7 = process.argv.includes('--stage7');
 const stage6 = process.argv.includes('--stage6');
-const apiOnly = (stage6 || stage7 || stage8) && process.argv.includes('--api-only');
-const uiOnly = (stage6 || stage7 || stage8) && process.argv.includes('--ui-only');
+const apiOnly = process.argv.includes('--api-only');
+const uiOnly = (stage6 || stage7 || stage8 || areas) && process.argv.includes('--ui-only');
 assert(!(uiOnly && apiOnly));
 const sourceOnly = apiOnly || uiOnly;
 const stage5 = process.argv.includes('--stage5');
@@ -32,7 +33,7 @@ const moderation = process.argv.includes('--stage2b2');
 const telegramTests = process.argv.includes('--stage2b');
 const screens = process.argv.includes('--screens');
 assert(!screens || (ui && process.argv.includes('--mock-sdk')));
-assert([telegramTests, ui, moderation, stage3, stage4, stage5, stage6, stage7, stage8].filter(Boolean).length<=1);
+assert([telegramTests, ui, moderation, stage3, stage4, stage5, stage6, stage7, stage8, areas].filter(Boolean).length<=1);
 const checkOnly = process.argv.includes('--guard-only');
 let started = false, port, exactUrl, prisma, server, web;
 const base = Object.fromEntries(Object.entries(process.env).filter(([k]) =>
@@ -126,7 +127,7 @@ async function main() {
   sql('postgres','CREATE DATABASE ustatop_test');
   exactUrl='postgresql://'+admin+':'+pw+'@'+host+':'+port+'/'+dbName;
   Object.assign(cfg,{NODE_ENV:'test',DATABASE_URL:exactUrl,JWT_SECRET:secret(),JWT_EXPIRES_IN:'15m',
-    TELEGRAM_ADMIN_CHAT_ID:'-99000001',TELEGRAM_BOT_TOKEN:secret(),TELEGRAM_WEBHOOK_SECRET:secret(),WEBAPP_URL:origin,CORS_ORIGIN:origin,API_PREFIX:'/api',
+    TELEGRAM_ADMIN_CHAT_ID:(areas || moderation)?'99000001':'-99000001',TELEGRAM_BOT_TOKEN:secret(),TELEGRAM_WEBHOOK_SECRET:secret(),WEBAPP_URL:origin,CORS_ORIGIN:origin,API_PREFIX:'/api',
     PORT:String(apiPort),UPLOAD_DIR:path.join(tmp,'uploads'),BCRYPT_SALT_ROUNDS:'8',
     JWT_REFRESH_EXPIRES_DAYS:'1',MAX_FILE_SIZE_MB:'5'});
   guard(cfg);
@@ -146,6 +147,9 @@ async function main() {
     cli('validate');
     console.log('Prisma validate OK');
   }
+  const twelfth=path.join(back,'prisma/migrations/20261231000000_service_areas');
+  const pendingAreas=path.join(tmp,'twelfth');
+  if (telegramTests || moderation || stage3 || stage4 || stage5 || stage6 || stage7 || stage8 || areas) fs.renameSync(twelfth,pendingAreas);
   const eleventh=path.join(back,'prisma/migrations/20261230010000_work_completion');
   const pendingWork=path.join(tmp,'eleventh');
   if (telegramTests || moderation || stage3 || stage4 || stage5 || stage6 || stage7 || stage8) fs.renameSync(eleventh,pendingWork);
@@ -230,10 +234,17 @@ async function main() {
     require('../stage7/direct.cjs').legacy(query=>sql(dbName,query));
   }
   if (fs.existsSync(pendingWork)) fs.renameSync(pendingWork,eleventh);
+  if (areas) {
+    guard(cfg);
+    cli('migrate','deploy');
+    assert.equal(sql(dbName,'SELECT count(*) FROM "_prisma_migrations" WHERE finished_at IS NOT NULL'),'11');
+    require('../areas/areas.cjs').legacy(query=>sql(dbName,query));
+  }
+  if (fs.existsSync(pendingAreas)) fs.renameSync(pendingAreas,twelfth);
   guard(cfg);
   cli('migrate','deploy');
-  assert.equal(sql(dbName,'SELECT count(*) FROM "_prisma_migrations" WHERE finished_at IS NOT NULL'),'11');
-  console.log('11 migrations OK');
+  assert.equal(sql(dbName,'SELECT count(*) FROM "_prisma_migrations" WHERE finished_at IS NOT NULL'),'12');
+  console.log('12 migrations OK');
   for(const k of Object.keys(process.env)) if(/^(PG|PRISMA|DATABASE|TELEGRAM|JWT|SEED_|VITE_|DIRECT_URL|SHADOW_DATABASE)/i.test(k)) delete process.env[k];
   Object.assign(process.env,cfg);
   // Windows locks loaded native modules until Node exits. Read the identical
@@ -252,7 +263,7 @@ async function main() {
   const httpFetch=global.fetch;
   global.fetch=async (url,init)=>{
     const telegram='https://api.telegram.org/bot'+cfg.TELEGRAM_BOT_TOKEN+'/';
-    if ((stage6 || stage7 || stage8) && String(url).startsWith(telegram)) {
+    if ((stage6 || stage7 || stage8 || areas) && String(url).startsWith(telegram)) {
       return require('../stage6/notices.cjs').mock(telegramMock,calls,String(url).slice(telegram.length),JSON.parse(init.body));
     }
     if (String(url)===telegram+'sendMessage'){
@@ -271,14 +282,14 @@ async function main() {
   prisma = require(path.join(code,'config/prisma')).prisma;
   const [id] = await prisma.$queryRawUnsafe("SELECT current_database() AS db, current_user AS role, current_setting('data_directory') AS dir, inet_server_port() AS port");
   assert(id.db===dbName && id.role===admin && canonical(id.dir)===canonical(data) && id.port===port);
-  assert.equal(await prisma.user.count(),telegramTests?2:moderation?4:(stage3 || stage4 || stage5 || stage6 || stage7 || stage8)?1:0);
+  assert.equal(await prisma.user.count(),areas?3:telegramTests?2:moderation?4:(stage3 || stage4 || stage5 || stage6 || stage7 || stage8 || areas)?1:0);
   guard(process.env);
   console.log('Prisma identity OK; Telegram mock active');
   const listen=(app,n)=>new Promise((ok,fail)=>{const s=app.listen(n,host,()=>ok(s));s.once('error',fail);});
   server=await listen(app,apiPort);
   const ctx={api,origin,calls,telegramMock,back,code,prisma,tmp,guard:()=>guard(process.env)};
-  if (stage3 || stage4 || stage5 || stage6 || stage7 || stage8) {
-    const suite=stage8?require('../stage8/work.cjs'):stage7?require('../stage7/direct.cjs'):stage6?require('../stage6/notices.cjs'):stage5?require('../stage5/location.cjs'):stage4?require('../stage4/orders.cjs'):require('../stage3/targeted.cjs');
+  if (stage3 || stage4 || stage5 || stage6 || stage7 || stage8 || areas) {
+    const suite=areas?require('../areas/areas.cjs'):stage8?require('../stage8/work.cjs'):stage7?require('../stage7/direct.cjs'):stage6?require('../stage6/notices.cjs'):stage5?require('../stage5/location.cjs'):stage4?require('../stage4/orders.cjs'):require('../stage3/targeted.cjs');
     await suite.run(ctx,require('./suite.cjs'));
     guard(process.env);
     if (apiOnly) return;
@@ -286,15 +297,15 @@ async function main() {
     const site=express();
     // A browser-only rerun serves the isolated sources without a second build.
     const vite=uiOnly ? await suite.devServer(ctx,front) : null;
-    if (stage5 || stage6 || stage7 || stage8) suite.mount(site,ctx,front,require('./suite.cjs'));
-    const scenario=stage8?require('../stage8/screen.cjs'):stage7?require('../stage7/screen.cjs'):stage6?require('../stage6/screen.cjs'):stage5?require('../stage5/screen.cjs'):stage4?require('../stage4/mobile.cjs'):require('../stage3/admin.cjs');
+    if (stage5 || stage6 || stage7 || stage8 || areas) suite.mount(site,ctx,front,require('./suite.cjs'));
+    const scenario=areas?require('../areas/screen.cjs'):stage8?require('../stage8/screen.cjs'):stage7?require('../stage7/screen.cjs'):stage6?require('../stage6/screen.cjs'):stage5?require('../stage5/screen.cjs'):stage4?require('../stage4/mobile.cjs'):require('../stage3/admin.cjs');
     const check=require('../stage2b/screens.cjs')(site,ctx,front,scenario);
     site.use(vite ? vite.middlewares : express.static(path.join(front,'dist')));
     try {
       web=await listen(site,uiPort);
       await check();
     } finally { await vite?.close(); }
-    if (stage4 || stage5 || stage6 || stage7 || stage8) await suite.checkBrowser(ctx);
+    if (stage4 || stage5 || stage6 || stage7 || stage8 || areas) await suite.checkBrowser(ctx);
   } else if (moderation) {
     await require('../stage2b/moderation.cjs').run(ctx,require('./suite.cjs'));
   } else if (telegramTests) {
@@ -345,7 +356,7 @@ main().catch(e=>{console.error('STOP',String(e.stack).replaceAll(pw,'[test]').re
     process.chdir(root);
     if (!fs.existsSync(path.join(data,'postmaster.pid')) && fs.realpathSync(tmp)===tmp &&
         path.dirname(tmp)===scratch && /^ustatop-stage1-[a-z0-9]{6}$/i.test(path.basename(tmp))) {
-      fs.rmSync(tmp,{recursive:true,maxRetries:5,retryDelay:250});
+      fs.rmSync(tmp,{recursive:true,maxRetries:12,retryDelay:250});
       console.log('Temporary directory removed');
     }
   }

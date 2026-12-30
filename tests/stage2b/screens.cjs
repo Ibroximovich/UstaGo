@@ -75,8 +75,12 @@ async function checkApp() {
     fill('input[maxlength="120"]','Abror Sinov');
     fill('textarea','Tajribali elektrikman.');
     fill('input[type=number]','5');
-    fill('input[placeholder*="Chilonzor"]','Chilonzor');
-    button('Qo‘shish').click();
+    await wait(()=>doc().querySelector('[name=regionCode]'),'regions');
+    const region=doc().querySelector('[name=regionCode]');
+    region.value='1726';
+    region.dispatchEvent(new (frame.contentWindow.Event)('change',{bubbles:true}));
+    await wait(()=>doc().querySelector('input[value="1726294"]'),'districts');
+    doc().querySelector('input[value="1726294"]').click();
     button('Elektrik').click();
     const bytes=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='),c=>c.charCodeAt(0));
     const selection = () => {

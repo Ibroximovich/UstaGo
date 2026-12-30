@@ -5,7 +5,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../config/prisma';
 import { AppError } from '../utils/appError';
 import { VerifyMasterInput } from '../validators/admin.validator';
-import { enqueueNotice } from './moderationNotice.service';
+import { enqueueNotice, wakeModerationWorker } from './moderationNotice.service';
 
 type Tx = Prisma.TransactionClient;
 
@@ -22,8 +22,9 @@ export async function lockProfile(tx: Tx, userId: string) {
 
 export const validName = (name: string) => name.trim().split(/\s+/).filter(word => /\p{L}/u.test(word)).length >= 2;
 
-export async function checkApplication(tx: Tx, id: string) {
+export async function checkApplication(tx: Tx, id: string, reviewingLegacy = false) {
   const p = await tx.masterProfile.findUniqueOrThrow({ where: { id }, include: {
+    serviceAreas: { select: { districtCode: true } },
     categories: { where: { category: { isActive: true } } },
     user: { select: { fullName: true, phoneVerifiedAt: true, phoneVerificationMethod: true, avatarUrl: true, isActive: true } },
   } });
@@ -36,7 +37,7 @@ export async function checkApplication(tx: Tx, id: string) {
     (!p.user.phoneVerifiedAt || p.user.phoneVerificationMethod !== 'TELEGRAM_CONTACT') && 'Tasdiqlangan telefon',
     !p.categories.length && 'Mutaxassislik',
     !p.experienceProvided && 'Ish tajribasi',
-    !p.districts.some(d => d.trim().length >= 2) && 'Xizmat hududi',
+    (!p.regionCode || !p.serviceAreas.length) && !(reviewingLegacy && p.districts.length) && 'Viloyat va xizmat hududi',
     !p.bio?.trim() && 'O‘zingiz haqingizda',
   ].filter(Boolean);
   if (!p.user.isActive) throw AppError.forbidden('Hisob nofaol.', 'ACCOUNT_DISABLED');
@@ -44,7 +45,7 @@ export async function checkApplication(tx: Tx, id: string) {
 }
 
 export async function submitApplication(userId: string) {
-  return prisma.$transaction(async tx => {
+  const result = await prisma.$transaction(async tx => {
     const p = await lockProfile(tx, userId);
     if (p.verificationStatus === 'BLOCKED') throw AppError.forbidden('Profil bloklangan.', 'MASTER_BLOCKED');
     if (p.verificationStatus !== 'DRAFT' && p.verificationStatus !== 'REJECTED') {
@@ -58,10 +59,12 @@ export async function submitApplication(userId: string) {
     await enqueueNotice(tx, updated, p.revision || p.verificationStatus === 'REJECTED' ? 'RESUBMITTED' : 'SUBMITTED');
     return updated;
   });
+  wakeModerationWorker();
+  return result;
 }
 
 export async function verifyMaster(id: string, input: VerifyMasterInput, adminId: string) {
-  return prisma.$transaction(async tx => {
+  const result = await prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT id FROM master_profiles WHERE id=${id}::uuid FOR UPDATE`;
     const p = await tx.masterProfile.findUnique({ where: { id } });
     if (!p) throw AppError.notFound('Usta topilmadi.', 'MASTER_PROFILE_NOT_FOUND');
@@ -72,7 +75,7 @@ export async function verifyMaster(id: string, input: VerifyMasterInput, adminId
       : action === 'BLOCKED' ? previousStatus !== 'DRAFT' && previousStatus !== 'BLOCKED'
       : previousStatus === 'PENDING';
     if (!allowed) throw AppError.conflict('Bu qaror joriy holatga mos kelmaydi.', 'INVALID_TRANSITION');
-    if (action === 'APPROVED') await checkApplication(tx, id);
+    if (action === 'APPROVED') await checkApplication(tx, id, true);
     const newStatus = action === 'UNBLOCKED' ? 'PENDING' : action;
     const master = await tx.masterProfile.update({ where: { id }, data: {
       verificationStatus: newStatus, moderationReason: reason || null, isAvailable: false,
@@ -85,4 +88,6 @@ export async function verifyMaster(id: string, input: VerifyMasterInput, adminId
     await enqueueNotice(tx, master, action, reason);
     return { master: { ...master, ratingAvg: Number(master.ratingAvg) }, previousStatus, reason };
   });
+  wakeModerationWorker();
+  return result;
 }

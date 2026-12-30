@@ -23,13 +23,13 @@ exports.run=async(ctx,{requests,initData,logger})=>{
     const user=await db.user.create({data:{fullName:i?'Usta '+i:'Mijoz Sinov',role,preferredMode:role,
       phone:'+99800088'+String(i).padStart(4,'0'),passwordHash:'unused',telegramId:String(88000+i),
       phoneVerifiedAt:new Date(),phoneVerificationMethod:'TELEGRAM_CONTACT',
-      ...(i && {masterProfile:{create:{verificationStatus:'APPROVED',isAvailable:true,districts:['Chilonzor'],
+      ...(i && {masterProfile:{create:{verificationStatus:'APPROVED',isAvailable:true,districts:['Chilonzor tumani'],regionCode:'1726',serviceAreas:{create:{districtCode:'1726294'}},
         categories:{create:{categoryId:category.id}}}}})},include:{masterProfile:true}});
     profiles.push(user.masterProfile?.id);
     actors.push((await req(null,'POST','/auth/telegram',{initData:initData(88000+i,Math.floor(Date.now()/1000))})).d);
   }
   const [client,master,other]=actors;
-  const base={categoryId:category.id,title:'Kran buzilgan',district:'Chilonzor',description:'MAXFIY',
+  const base={categoryId:category.id,title:'Kran buzilgan',regionCode:'1726',districtCode:'1726294',description:'MAXFIY',
     preferredTime:'NOW',locationLat:41.3,locationLng:69.25};
   const bid=async(o,i=1,status=201,sharePhone=true)=>(await req(actors[i],'POST','/orders/'+o.id+'/offers',
     {proposedPrice:150000,estimatedArrival:'15 daqiqa',sharePhone},status)).d?.offer;

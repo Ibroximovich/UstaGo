@@ -135,7 +135,44 @@ model Category {
   @@map("categories")
 }
 
+model Region {
+  code      String          @id @db.VarChar(4)
+  name      String          @unique
+  districts District[]
+  masters   MasterProfile[]
+
+  @@map("regions")
+}
+
+model District {
+  code       String              @id @db.VarChar(10)
+  regionCode String              @map("region_code") @db.VarChar(4)
+  region     Region              @relation(fields: [regionCode], references: [code], onDelete: Restrict)
+  name       String
+  masters    MasterServiceArea[]
+  orders     Order[]
+
+  @@unique([regionCode, code])
+  @@unique([regionCode, name])
+  @@map("districts")
+}
+
+model MasterServiceArea {
+  masterId     String        @map("master_id") @db.Uuid
+  regionCode   String        @map("region_code") @db.VarChar(4)
+  districtCode String        @map("district_code") @db.VarChar(10)
+  master       MasterProfile @relation(fields: [masterId, regionCode], references: [id, regionCode], onDelete: Cascade, onUpdate: Restrict)
+  district     District      @relation(fields: [regionCode, districtCode], references: [regionCode, code], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([masterId, districtCode])
+  @@index([regionCode, districtCode])
+  @@map("master_service_areas")
+}
+
 model MasterProfile {
+  regionCode         String?              @map("region_code") @db.VarChar(4)
+  region             Region?              @relation(fields: [regionCode], references: [code], onDelete: Restrict)
+  serviceAreas       MasterServiceArea[]
   id                 String               @id @default(uuid()) @db.Uuid
   userId             String               @unique @map("user_id") @db.Uuid
   bio                String?              @db.Text
@@ -163,6 +200,8 @@ model MasterProfile {
   offers         Offer[]
   reviews        Review[]         @relation("MasterReviews")
 
+  @@unique([id, regionCode])
+  @@index([regionCode])
   @@index([verificationStatus, submittedAt])
   @@index([verificationStatus, isAvailable])
   @@index([ratingAvg])
@@ -279,6 +318,10 @@ model Complaint {
 }
 
 model Order {
+  regionCode        String?            @map("region_code") @db.VarChar(4)
+  districtCode      String?            @map("district_code") @db.VarChar(10)
+  area              District?          @relation(fields: [regionCode, districtCode], references: [regionCode, code], onDelete: Restrict)
+  address           String?            @db.VarChar(240)
   finishRequestedAt DateTime?          @map("finish_requested_at")
   continuedAt       DateTime?          @map("continued_at")
   objectedAt        DateTime?          @map("objected_at")
@@ -323,6 +366,7 @@ model Order {
   review        Review?
 
   @@unique([clientId, requestId])
+  @@index([regionCode, districtCode, status])
   @@index([status, finishRequestedAt])
   @@index([type, status, createdAt])
   @@index([clientId])

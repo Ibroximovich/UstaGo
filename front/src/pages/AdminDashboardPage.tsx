@@ -1,3 +1,4 @@
+import { AreaPicker } from '@/components/AreaPicker';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ArrowRight,
@@ -12,7 +13,7 @@ import {
 } from 'lucide-react';
 import { actions, ModerationCard } from '@/components/masters/ModerationCard';
 import { ComplaintList } from '@/components/ComplaintList';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   Badge,
   Button,
@@ -106,6 +107,8 @@ export function AdminDashboardPage() {
   const [catIcon, setCatIcon] = useState('');
   const [creatingCat, setCreatingCat] = useState(false);
 
+  const [params, setParams] = useSearchParams();
+  const profileId = params.get('application') || undefined;
   // Masters moderation
   const [masterStatus, setMasterStatus] = useState<Filter>('');
   const [page,setPage] = useState(1);
@@ -128,6 +131,7 @@ export function AdminDashboardPage() {
   // Orders supervision
   const [orderStatus, setOrderStatus] = useState<'' | OrderStatus>('');
   const [orderCategoryId, setOrderCategoryId] = useState('');
+  const [orderRegion, setOrderRegion] = useState('');
   const [orderDistrict, setOrderDistrict] = useState('');
   const [unansweredOnly, setUnansweredOnly] = useState(false);
   const [orders, setOrders] = useState<AdminOrderItem[]>([]);
@@ -173,8 +177,9 @@ export function AdminDashboardPage() {
     setMastersError(null);
     try {
       const result = await getAdminMasters({
-        status: masterStatus || undefined,
-        search: masterSearch.trim() || undefined,
+        profileId,
+        status: profileId ? undefined : masterStatus || undefined,
+        search: profileId ? undefined : masterSearch.trim() || undefined,
         page,
         limit: 12,
       });
@@ -188,7 +193,7 @@ export function AdminDashboardPage() {
     } finally {
       if (request === masterRequest.current) setLoadingMasters(false);
     }
-  }, [masterStatus, masterSearch, page]);
+  }, [masterStatus, masterSearch, page, profileId]);
 
   const loadOrders = useCallback(async () => {
     setLoadingOrders(true);
@@ -197,7 +202,8 @@ export function AdminDashboardPage() {
       const result = await getAdminOrders({
         status: orderStatus || undefined,
         categoryId: orderCategoryId || undefined,
-        district: orderDistrict.trim() || undefined,
+        regionCode: orderRegion || undefined,
+        districtCode: orderDistrict || undefined,
         unansweredOnly: unansweredOnly ? true : undefined,
         page: 1,
         limit: 50,
@@ -208,7 +214,7 @@ export function AdminDashboardPage() {
     } finally {
       setLoadingOrders(false);
     }
-  }, [orderStatus, orderCategoryId, orderDistrict, unansweredOnly]);
+  }, [orderStatus, orderCategoryId, orderRegion, orderDistrict, unansweredOnly]);
 
   useEffect(() => {
     void loadStats();
@@ -462,6 +468,9 @@ export function AdminDashboardPage() {
       {/* TAB 1: MASTERS */}
       {tab === 'masters' && (
         <div className="space-y-4">
+          {profileId ? (
+            <Button variant="secondary" onClick={() => { setPage(1); setParams({}); }}>Barcha arizalar</Button>
+          ) : (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <Select
               aria-label="Usta holati bo‘yicha filtr"
@@ -479,7 +488,7 @@ export function AdminDashboardPage() {
             <Button variant="primary" onClick={() => void loadMasters()}>
               Qidirish
             </Button>
-          </div>
+          </div>)}
 
           {loadingMasters ? (
             <div className="space-y-3">
@@ -531,12 +540,8 @@ export function AdminDashboardPage() {
                 ...categories.map((c) => ({ value: c.id, label: c.name })),
               ]}
             />
-            <Input
-              aria-label="Tuman"
-              placeholder="Tuman bo‘yicha..."
-              value={orderDistrict}
-              onChange={(e) => setOrderDistrict(e.target.value)}
-            />
+            <AreaPicker filter regionCode={orderRegion} codes={[orderDistrict]}
+              onChange={(region, codes) => { setOrderRegion(region); setOrderDistrict(codes[0] ?? ''); }} />
             <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-control border border-slate-200 bg-white px-3.5 text-sm font-semibold text-slate-700">
               <input
                 type="checkbox"
@@ -580,7 +585,7 @@ export function AdminDashboardPage() {
                     </div>
                     <h3 className="text-base font-bold text-slate-900">{order.title}</h3>
                     <p className="text-xs text-slate-500">
-                      Mijoz: {order.client.fullName} ({order.client.phone}) • {order.district} •{' '}
+                      Mijoz: {order.client.fullName} ({order.client.phone}) • {order.area && order.area.region.name + ', '}{order.district} •{' '}
                       Muddat: {formatDateTime(order.expiresAt)}
                     </p>
                   </div>

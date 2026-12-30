@@ -24,6 +24,8 @@ export const masterIdParamsSchema = z.object({
 export const listMastersQuerySchema = z.object({
   categoryId: z.string().uuid('Invalid categoryId').optional(),
   categorySlug: z.string().trim().min(1).max(100).toLowerCase().optional(),
+  regionCode: z.string().regex(/^17\d{2}$/).optional(),
+  districtCode: z.string().regex(/^17\d{5}(?:\d{3})?$/).optional(),
   district: z.string().trim().min(1).max(100).optional(),
   isAvailable: optionalBooleanQuerySchema,
   minRating: z.coerce
@@ -47,17 +49,8 @@ export const updateMasterProfileSchema = z
       .min(0, 'Experience years cannot be negative')
       .max(70, 'Experience years must be at most 70').nullable()
       .optional(),
-    districts: z
-      .array(
-        z
-          .string()
-          .trim()
-          .min(2, 'District name must be at least 2 characters')
-          .max(100, 'District name must be at most 100 characters'),
-      )
-      .max(30, 'You can select at most 30 districts')
-      .transform((items) => Array.from(new Set(items)))
-      .optional(),
+    regionCode: z.string().regex(/^17\d{2}$/).optional(),
+    districtCodes: z.array(z.string().regex(/^17\d{5}(?:\d{3})?$/)).min(1).max(40).optional(),
     portfolioImages: z
       .array(imageUrlSchema)
       .max(20, 'You can upload at most 20 portfolio images')
@@ -69,13 +62,14 @@ export const updateMasterProfileSchema = z
       .optional(),
   })
   .strict()
+  .refine(data => !!data.regionCode === !!data.districtCodes, 'Viloyat va hududlarni birga tanlang.')
   .refine(
     (data) =>
       data.fullName !== undefined ||
       data.avatarUrl !== undefined ||
       data.bio !== undefined ||
       data.experienceYears !== undefined ||
-      data.districts !== undefined ||
+      data.districtCodes !== undefined ||
       data.portfolioImages !== undefined ||
       data.categoryIds !== undefined,
     {

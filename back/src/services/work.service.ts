@@ -61,6 +61,7 @@ export async function workAction(id: string, actor: string, action: WorkAction) 
     const now = new Date();
     if (action === 'RESTART') {
       if (!order.objectedAt && !order.workStop) throw changed();
+      if (!order.districtCode) throw AppError.conflict('Eski hudud aniq emas. Hududni tanlab yangi buyurtma yarating.', 'AREA_REQUIRED');
       await tx.order.update({ where: { id }, data: { status: 'CANCELLED', shareContact: false } });
       await cancelFinishNotices(tx, id);
       await queueClosed(tx, [id]);
@@ -69,7 +70,8 @@ export async function workAction(id: string, actor: string, action: WorkAction) 
           restartedFromId: id, type: 'BROADCAST', maxOffers: 5,
           excludedMasterIds: [...order.excludedMasterIds, order.selectedOffer.masterId],
           clientId: actor, title: order.title, categoryId: order.categoryId, description: order.description,
-          preferredTime: order.preferredTime, district: order.district,
+          preferredTime: order.preferredTime, district: order.district, address: order.address,
+          regionCode: order.regionCode, districtCode: order.districtCode,
           locationLat: order.locationLat, locationLng: order.locationLng,
           createdAt: now, expiresAt: new Date(+now + DEFAULT_TTL_HOURS[order.preferredTime] * 3600000),
         }, select: { id: true },

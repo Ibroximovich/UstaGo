@@ -1,3 +1,4 @@
+import { AreaPicker } from '@/components/AreaPicker';
 import { OfferPhoneConsent } from '@/components/OfferPhoneConsent';
 import { OrderPhotos } from '@/components/OrderPhotos';
 import React, { useCallback, useEffect, useState } from 'react';
@@ -62,6 +63,7 @@ export function MasterDashboardPage() {
   const [locationMessage, setLocationMessage] = useState('');
 
   // Feed state
+  const [feedRegion, setFeedRegion] = useState('');
   const [feedDistrict, setFeedDistrict] = useState('');
   const [feedCategoryId, setFeedCategoryId] = useState('');
   const [feedOrders, setFeedOrders] = useState<OrderItem[]>([]);
@@ -101,7 +103,8 @@ export function MasterDashboardPage() {
     setFeedError(null);
     try {
       const result = await getOrdersFeed({
-        district: feedDistrict.trim() || undefined,
+        regionCode: feedRegion || undefined,
+        districtCode: feedDistrict || undefined,
         categoryId: feedCategoryId || undefined,
         page: 1,
         limit: 20,
@@ -112,7 +115,7 @@ export function MasterDashboardPage() {
     } finally {
       setLoadingFeed(false);
     }
-  }, [profile, feedDistrict, feedCategoryId]);
+  }, [profile, feedRegion, feedDistrict, feedCategoryId]);
 
   const loadMyOffers = useCallback(async () => {
     setLoadingOffers(true);
@@ -175,7 +178,7 @@ export function MasterDashboardPage() {
       const updated = await updateMyAvailability(!profile.isAvailable);
       setProfile(updated);
       setLocationMessage(updated.isAvailable
-        ? '50 km ichidagi e’lonlarni ko‘rish uchun lokatsiyangizni yuboring. GPSsiz xizmat tumanlaringiz ishlatiladi.'
+        ? 'Xizmat hududingizda 50 km ichidagi e’lonlarni saralash uchun lokatsiyangizni yuboring. GPS ixtiyoriy.'
         : '');
       await refreshMe();
       toast.success(
@@ -350,12 +353,8 @@ export function MasterDashboardPage() {
                 ...(profile?.categories ?? []).filter(c => c.isActive !== false).map((c) => ({ value: c.id, label: c.name })),
               ]}
             />
-            <Input
-              aria-label="Tuman bo‘yicha filtr"
-              placeholder="Tuman (masalan: Yunusobod)"
-              value={feedDistrict}
-              onChange={(e) => setFeedDistrict(e.target.value)}
-            />
+            <AreaPicker filter regionCode={feedRegion} codes={[feedDistrict]}
+              onChange={(region, codes) => { setFeedRegion(region); setFeedDistrict(codes[0] ?? ''); }} />
             <Button
               variant="secondary"
               disabled={!isApproved}
@@ -430,7 +429,7 @@ export function MasterDashboardPage() {
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
                       <span className="inline-flex items-center gap-1">
                         <MapPin className="h-3.5 w-3.5" />
-                        {order.district}
+                        {order.area && order.area.region.name + ', '}{order.district}
                       </span>
                       {order.distanceKm != null && (
                         <span className="inline-flex items-center gap-1 font-semibold text-primary-700">

@@ -11,6 +11,7 @@ export const adminIdParamsSchema = z.object({
 });
 
 export const adminListMastersQuerySchema = z.object({
+  profileId: z.string().uuid().optional(),
   status: z.nativeEnum(VerificationStatus).or(z.literal('OVERDUE')).optional(),
   search: z.string().trim().min(1).max(120).optional(),
   page: z.coerce.number().int().min(1).default(1),
@@ -42,6 +43,8 @@ export const verifyMasterSchema = z.object({
 export const adminListOrdersQuerySchema = z.object({
   status: z.nativeEnum(OrderStatus).optional(),
   categoryId: z.string().uuid('Invalid categoryId').optional(),
+  regionCode: z.string().regex(/^17\d{2}$/).optional(),
+  districtCode: z.string().regex(/^17\d{5}(?:\d{3})?$/).optional(),
   district: z.string().trim().min(1).max(100).optional(),
   unansweredOnly: optionalBooleanQuerySchema,
   page: z.coerce.number().int().min(1).default(1),

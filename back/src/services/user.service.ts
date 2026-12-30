@@ -3,6 +3,7 @@ import { prisma } from '../config/prisma';
 import { AppError } from '../utils/appError';
 import { UpdateMyUserInput } from '../validators/user.validator';
 
+import { profileAreas } from './areas.service';
 import { applyProfileEdit } from './master.service';
 
 const userProfileSelect = {
@@ -24,7 +25,7 @@ const userProfileSelect = {
       userId: true,
       bio: true,
       experienceYears: true,
-      districts: true,
+      districts: true, ...profileAreas,
       portfolioImages: true,
       isAvailable: true,
       verificationStatus: true,

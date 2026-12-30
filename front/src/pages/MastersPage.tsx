@@ -1,3 +1,4 @@
+import { AreaPicker } from '@/components/AreaPicker';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ChevronLeft,
@@ -27,7 +28,8 @@ const PAGE_LIMIT = 12;
 interface FilterDraft {
   search: string;
   categorySlug: string;
-  district: string;
+  regionCode: string;
+  districtCode: string;
   isAvailable: boolean;
   minRating: string;
 }
@@ -46,7 +48,8 @@ export function MastersPage() {
     () => ({
       search: searchParams.get('search') ?? '',
       categorySlug: searchParams.get('categorySlug') ?? '',
-      district: searchParams.get('district') ?? '',
+      regionCode: searchParams.get('regionCode') ?? '',
+      districtCode: searchParams.get('districtCode') ?? '',
       isAvailable: searchParams.get('isAvailable') === 'true',
       minRating: searchParams.get('minRating') ?? '',
     }),
@@ -95,7 +98,8 @@ export function MastersPage() {
       const result = await getMasters({
         search: urlFilters.search || undefined,
         categorySlug: urlFilters.categorySlug || undefined,
-        district: urlFilters.district || undefined,
+        regionCode: urlFilters.regionCode || undefined,
+        districtCode: urlFilters.districtCode || undefined,
         isAvailable: urlFilters.isAvailable ? true : undefined,
         minRating: urlFilters.minRating ? Number(urlFilters.minRating) : undefined,
         page: currentPage,
@@ -118,7 +122,8 @@ export function MastersPage() {
     const params = new URLSearchParams();
     if (next.search.trim()) params.set('search', next.search.trim());
     if (next.categorySlug) params.set('categorySlug', next.categorySlug);
-    if (next.district.trim()) params.set('district', next.district.trim());
+    if (next.regionCode.trim()) params.set('regionCode', next.regionCode.trim());
+    if (next.districtCode.trim()) params.set('districtCode', next.districtCode.trim());
     if (next.isAvailable) params.set('isAvailable', 'true');
     if (next.minRating) params.set('minRating', next.minRating);
     if (page > 1) params.set('page', String(page));
@@ -130,7 +135,8 @@ export function MastersPage() {
     const cleared: FilterDraft = {
       search: '',
       categorySlug: '',
-      district: '',
+      regionCode: '',
+      districtCode: '',
       isAvailable: false,
       minRating: '',
     };
@@ -141,7 +147,8 @@ export function MastersPage() {
 
   const activeFiltersCount = [
     urlFilters.categorySlug,
-    urlFilters.district,
+    urlFilters.regionCode,
+    urlFilters.districtCode,
     urlFilters.isAvailable ? '1' : '',
     urlFilters.minRating,
   ].filter(Boolean).length;
@@ -160,12 +167,8 @@ export function MastersPage() {
         options={categoryOptions}
       />
 
-      <Input
-        label="Tuman"
-        placeholder="Masalan: Chilonzor"
-        value={draft.district}
-        onChange={(e) => setDraft((prev) => ({ ...prev, district: e.target.value }))}
-      />
+      <AreaPicker filter regionCode={draft.regionCode} codes={[draft.districtCode]}
+        onChange={(regionCode, codes) => setDraft(prev => ({ ...prev, regionCode, districtCode: codes[0] ?? '' }))} />
 
       <Select
         label="Minimal reyting"

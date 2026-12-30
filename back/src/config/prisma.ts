@@ -8,7 +8,7 @@ const globalForPrisma = globalThis as unknown as {
 export const prisma =
   globalForPrisma.prisma ??
   new PrismaClient({
-    log: env.isDevelopment ? ['warn', 'error'] : ['error'],
+    log: [],
   });
 
 if (!env.isProduction) {

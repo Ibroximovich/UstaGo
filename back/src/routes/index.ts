@@ -1,4 +1,6 @@
 import { Router } from 'express';
+import { regions } from '../services/areas.service';
+import { asyncHandler } from '../utils/asyncHandler';
 import adminRoutes from './admin.routes';
 import authRoutes from './auth.routes';
 import categoryRoutes from './category.routes';
@@ -13,6 +15,9 @@ import userRoutes from './user.routes';
 
 const router = Router();
 
+router.get('/regions', asyncHandler(async (_req, res) => {
+  res.json({ success: true, data: { regions: await regions() } });
+}));
 router.use('/health', healthRoutes);
 router.use('/auth', authRoutes);
 router.use('/users', userRoutes);

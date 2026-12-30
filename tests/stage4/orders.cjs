@@ -35,14 +35,14 @@ exports.run = async (ctx,{requests,logger}) => {
     await db.user.create({data:{fullName:'Sinov '+i,role,passwordHash,phone,preferredMode:role==='CLIENT'?'CLIENT':null,
       ...(i===7 || role==='ADMIN'?{}:{telegramId:String(440000+i),phoneVerifiedAt:new Date(),phoneVerificationMethod:'TELEGRAM_CONTACT'}),
       ...(categoryId?{preferredMode:'MASTER',masterProfile:{create:{
-        verificationStatus:'APPROVED',isAvailable:true,districts:['Namuna','Chilonzor'],categories:{create:{categoryId}},
+        verificationStatus:'APPROVED',isAvailable:true,districts:['Chilonzor tumani'],regionCode:'1726',serviceAreas:{create:{districtCode:'1726294'}},categories:{create:{categoryId}},
       }}}:{})}});
     return (await req(null,'POST','/auth/login',{phone,password})).d;
   }
   const a=await login(1), b=await login(2), master=await login(3,water);
   const other=await login(4,power.id), second=await login(5,water), admin=await login(6,null,'ADMIN');
   const unverified=await login(7);
-  const base={title:'Suv oqyapti',district:'Namuna',categoryId:water};
+  const base={title:'Suv oqyapti',regionCode:'1726',districtCode:'1726294',categoryId:water};
   const create=(actor,data,status=201)=>req(actor,'POST','/orders',data,status);
   await create(unverified,base,403);
   const empty=(await create(a,base)).d.order;
@@ -57,7 +57,7 @@ exports.run = async (ctx,{requests,logger}) => {
   const otherProblem={...base,title:'Boshqa muammo'};
   for(const data of [{...base,title:''},{...base,title:'Chiroq o‘rnatish'},
     {...base,title:'Ixtiyoriy nom'},otherProblem,{...otherProblem,description:'  '},
-    {...base,description:'a'.repeat(1001)},{...base,district:''}]) await create(a,data,400);
+    {...base,description:'a'.repeat(1001)},{...base,districtCode:''}]) await create(a,data,400);
   const detailed=(await create(a,{...otherProblem,description:'a'.repeat(1000),preferredTime:'TOMORROW'})).d.order;
   assert.equal(detailed.description.length,1000);
   ttl(detailed,24);
@@ -148,7 +148,7 @@ exports.run = async (ctx,{requests,logger}) => {
 
 exports.checkBrowser=async ctx=>{
   ctx.guard();
-  const rows=await ctx.prisma.order.findMany({where:{district:'Chilonzor'},include:{photos:true}});
+  const rows=await ctx.prisma.order.findMany({where:{districtCode:'1726294',title:'Kran buzilgan',description:{endsWith:'Tavsif oxiri.'}},include:{photos:true}});
   assert.equal(rows.length,1);
   assert.equal(rows[0].photos.length,1);
   assert.equal(rows[0].title,'Kran buzilgan');

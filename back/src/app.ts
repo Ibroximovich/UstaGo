@@ -25,7 +25,7 @@ export function createApp(): Application {
   );
 
   if (env.NODE_ENV !== 'test') {
-    app.use(morgan(env.isProduction ? 'combined' : 'dev'));
+    app.use(morgan(':method :status :response-time ms'));
   }
 
   app.use(express.json({ limit: '2mb' }));

@@ -37,10 +37,14 @@ async function main(): Promise<void> {
   }
   console.log(`Seeded ${INITIAL_CATEGORIES.length} categories.`);
 
-  // 2. Seed initial admin user (idempotent via upsert)
+  // Never invent credentials or change an existing account.
   const adminFullName = process.env.SEED_ADMIN_FULL_NAME || 'UstaTop Admin';
-  const adminPhoneRaw = process.env.SEED_ADMIN_PHONE || '+998900000000';
-  const adminPassword = process.env.SEED_ADMIN_PASSWORD || 'ChangeMe123!';
+  const adminPhoneRaw = process.env.SEED_ADMIN_PHONE;
+  if (!adminPhoneRaw) {
+    console.log('No admin phone configured. Skipping admin creation.');
+    return;
+  }
+  const adminPassword = process.env.SEED_ADMIN_PASSWORD;
   const adminPhone = normalizePhone(adminPhoneRaw);
 
   const existingAdmin = await prisma.user.findUnique({
@@ -48,8 +52,9 @@ async function main(): Promise<void> {
   });
 
   if (existingAdmin) {
-    console.log(`Admin user with phone ${adminPhone} already exists. Skipping creation.`);
+    console.log('Account already exists. Skipping admin creation.');
   } else {
+    if (!adminPassword || !/^\+[1-9]\d{8,14}$/.test(adminPhone)) throw Error('Admin seed credentials required.');
     const passwordHash = await hashPassword(adminPassword);
     await prisma.user.create({
       data: {
@@ -60,15 +65,15 @@ async function main(): Promise<void> {
         isActive: true,
       },
     });
-    console.log(`Created admin user: ${adminPhone}`);
+    console.log('Created admin user.');
   }
 
   console.log('Database seed completed successfully.');
 }
 
 main()
-  .catch((error: unknown) => {
-    console.error('Database seed failed:', error);
+  .catch(() => {
+    console.error('Database seed failed.');
     process.exitCode = 1;
   })
   .finally(async () => {

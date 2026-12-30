@@ -8,11 +8,11 @@ const districtKey = (text: Prisma.Sql) =>
   Prisma.sql`lower(btrim(regexp_replace(${text}, '[[:space:]]+', ' ', 'g')))`;
 
 type Scope = ({ userId: string; orderId?: string } | { orderId: string; userId?: never }) &
-  { categoryId?: string; district?: string };
+  { categoryId?: string; district?: string; regionCode?: string; districtCode?: string };
 
 // The same query authorizes the feed, open photos and bids. Only distances leave this query.
 // Haversine uses radians and a clamped intermediate for antipodal points.
-export function matchingOpenOrders({ userId, orderId, categoryId, district }: Scope) {
+export function matchingOpenOrders({ userId, orderId, categoryId, district, regionCode, districtCode }: Scope) {
   const area = districtKey(Prisma.sql`o.district`);
   return Prisma.sql`
     SELECT o.id, o.preferred_time, o.created_at, geo.km, mp.user_id
@@ -21,6 +21,8 @@ export function matchingOpenOrders({ userId, orderId, categoryId, district }: Sc
     JOIN master_categories mc ON mc.master_profile_id = mp.id
     JOIN categories c ON c.id = mc.category_id
     JOIN orders o ON o.category_id = c.id
+    JOIN master_service_areas msa ON msa.master_id=mp.id AND msa.region_code=o.region_code
+      AND msa.district_code=o.district_code
     CROSS JOIN LATERAL (
       SELECT CASE WHEN mp.location_lat IS NOT NULL AND mp.location_lng IS NOT NULL
                        AND o.location_lat IS NOT NULL AND o.location_lng IS NOT NULL
@@ -40,13 +42,9 @@ export function matchingOpenOrders({ userId, orderId, categoryId, district }: Sc
       ${orderId ? Prisma.sql`AND o.id = ${orderId}::uuid` : Prisma.empty}
       ${categoryId ? Prisma.sql`AND c.id = ${categoryId}::uuid` : Prisma.empty}
       ${district ? Prisma.sql`AND ${area} = ${districtKey(Prisma.sql`${district}::text`)}` : Prisma.empty}
-      AND CASE WHEN geo.km IS NOT NULL
-        THEN geo.km <= ${RADIUS_KM} + 1e-9 -- floating point tolerance, one micrometre
-        ELSE EXISTS (
-          SELECT 1 FROM unnest(mp.districts) AS service(name)
-          WHERE ${districtKey(Prisma.sql`service.name`)} = ${area}
-        )
-      END
+      ${regionCode ? Prisma.sql`AND o.region_code=${regionCode}` : Prisma.empty}
+      ${districtCode ? Prisma.sql`AND o.district_code=${districtCode}` : Prisma.empty}
+      AND (geo.km IS NULL OR geo.km <= ${RADIUS_KM} + 1e-9)
   `;
 }
 

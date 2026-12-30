@@ -1,3 +1,4 @@
+import { AreaPicker } from '@/components/AreaPicker';
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Check, MapPin, Wrench, Zap } from 'lucide-react';
 import { createSelectedImageFile, PortfolioFilePicker, type SelectedImageFile } from '@/components/masters/ImageFilePicker';
@@ -38,7 +39,10 @@ export function CreateOrderPage() {
   const [categoryId, setCategoryId] = useState(searchParams.get('categoryId') ?? '');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [district, setDistrict] = useState('');
+  const [regionCode, setRegionCode] = useState('');
+  const [allowedCodes, setAllowedCodes] = useState<string[]>();
+  const [districtCode, setDistrictCode] = useState('');
+  const [address, setAddress] = useState('');
   const [location, setLocation] = useState<LocationFix | null>();
   const [locating, setLocating] = useState(false);
   const [preferredTime, setPreferredTime] = useState<PreferredTime>('TODAY');
@@ -77,9 +81,13 @@ export function CreateOrderPage() {
       ? getMasterById(targetId) : Promise.reject(new Error())) : null])
       .then(([data, master]) => {
         if (!active) return;
+        setAllowedCodes(master?.serviceAreas?.map(d => d.districtCode));
+        setRegionCode(master?.regionCode ?? '');
+        setDistrictCode('');
         if (master) {
           setName(master.user.fullName);
           if (!master.isAvailable) setUnavailable('Usta hozir band.');
+          else if (!master.regionCode || !master.serviceAreas?.length) setUnavailable('Usta xizmat hududini hali aniqlashtirmagan.');
         }
         const choices = data.filter(c => (!master || master.categories.some(item => item.id === c.id)) && c.isActive !== false && c.problems?.length)
           .sort((a, b) => Number(b.slug === 'santexnik') - Number(a.slug === 'santexnik'));
@@ -145,7 +153,7 @@ export function CreateOrderPage() {
     if (!category) errors.categoryId = 'Xizmat turini tanlang.';
     else if (!problem) errors.title = 'Muammoni tanlang.';
     if (problem?.requiresDescription && !description.trim()) errors.description = 'Muammoni qisqacha yozing.';
-    if (district.trim().length < 2) errors.district = 'Tuman nomini kiriting.';
+    if (!regionCode || !districtCode) errors.district = 'Viloyat va tuman yoki shaharni tanlang.';
     setFieldErrors(errors);
     return Object.keys(errors).length === 0;
   };
@@ -164,7 +172,8 @@ export function CreateOrderPage() {
         categoryId,
         title,
         description: description.trim(),
-        district: district.trim(),
+        regionCode, districtCode,
+        ...(address.trim() && { address: address.trim() }),
         ...location,
         preferredTime,
       }, images.map(image => image.file));
@@ -296,12 +305,15 @@ export function CreateOrderPage() {
                   : 'Ixtiyoriy. Aniq manzilni faqat tanlagan ustangiz ko‘radi.'}
               </p>
             </div>
-            <Input label="Tuman" placeholder="Masalan, Chilonzor" maxLength={100} required
-              value={district} onChange={e => {
-                setDistrict(e.target.value);
+            <AreaPicker allowedCodes={allowedCodes} regionCode={regionCode} codes={districtCode ? [districtCode] : []}
+              onChange={(region, codes) => {
+                setRegionCode(region);
+                setDistrictCode(codes[0] ?? '');
                 if (fieldErrors.district) setFieldErrors({ ...fieldErrors, district: '' });
-              }} error={fieldErrors.district}
-              leftAddon={<MapPin size={17} />} />
+              }} />
+            {fieldErrors.district && <p role="alert" className="text-sm text-rose-700">{fieldErrors.district}</p>}
+            <Input label="Aniq manzil (ixtiyoriy)" maxLength={240} placeholder="Ko‘cha, uy, mo‘ljal"
+              value={address} onChange={e => setAddress(e.target.value)} />
           </Card>
         </fieldset>
         {formError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{formError}</p>}

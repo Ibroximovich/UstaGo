@@ -34,9 +34,12 @@ module.exports=async function locationScreens() {
     button('Santexnik').click();
     await wait(()=>button('Kran buzilgan'),'problem');
     button('Kran buzilgan').click();
-    const field=doc().querySelector('input[placeholder*="Chilonzor"]');
-    Object.getOwnPropertyDescriptor(win().HTMLInputElement.prototype,'value').set.call(field,'GPS testi');
-    field.dispatchEvent(new (win().Event)('input',{bubbles:true}));
+    await wait(()=>doc().querySelector('[name=regionCode]'),'regions');
+    const region=doc().querySelector('[name=regionCode]');
+    region.value='1726';
+    region.dispatchEvent(new (frame.contentWindow.Event)('change',{bubbles:true}));
+    await wait(()=>doc().querySelector('input[value="1726294"]'),'districts');
+    doc().querySelector('input[value="1726294"]').click();
     await wait(()=>button('Kran buzilgan').ariaPressed==='true','problem chosen');
     button('E’lonni joylashtirish').click();
     await wait(()=>has('E’loningiz muvaffaqiyatli joylashtirildi!'),'submit');
@@ -56,12 +59,12 @@ module.exports=async function locationScreens() {
     await wait(()=>button(update) && has('50 km ichidagi') && !button(update).disabled,'offer location');
     check(win().points===0,'no silent tracking');
     button(update).click();
-    await wait(()=>has('Lokatsiya yangilandi') && has('Sizdan taxminan 3,5 km') && has('GPS testi'),'master distance');
+    await wait(()=>has('Lokatsiya yangilandi') && has('Sizdan taxminan 3,5 km') && has('Kran buzilgan'),'master distance');
     await layout(update);
     win().deny=true;
     button(update).click();
     await wait(()=>has('Xizmat tumanlaringiz ishlatiladi.') && !has('Sizdan taxminan') &&
-      !has('GPS testi') && has('Chilonzor'),'master fallback');
+      has('Kran buzilgan') && has('Chilonzor'),'master fallback');
     check(win().points===2,'manual requests');
     document.querySelector('output').textContent='UI PASS Telegram + web location mocks, client, master, distance and denial 360 1440';
   } catch(error) {

@@ -21,11 +21,9 @@ export const createOrderSchema = z
     description: z.string().trim().max(1000, 'Tavsif 1000 belgidan oshmasin.').default(''),
     // Only multipart file bytes can create an attachment, never a URL or another order's ID.
     images: z.array(z.never()).max(0).optional(),
-    district: z
-      .string({ required_error: 'District is required' })
-      .trim()
-      .min(2, 'District must be at least 2 characters')
-      .max(100, 'District must be at most 100 characters'),
+    regionCode: z.string().regex(/^17\d{2}$/),
+    districtCode: z.string().regex(/^17\d{5}(?:\d{3})?$/),
+    address: z.string().trim().max(240).optional(),
     locationLat: coordinate(90),
     locationLng: coordinate(180),
     preferredTime: z.nativeEnum(PreferredTime).default(PreferredTime.TODAY),
@@ -71,6 +69,8 @@ export const myOrdersQuerySchema = z.object({
 });
 
 export const orderFeedQuerySchema = z.object({
+  regionCode: z.string().regex(/^17\d{2}$/).optional(),
+  districtCode: z.string().regex(/^17\d{5}(?:\d{3})?$/).optional(),
   district: z.string().trim().min(1).max(100).optional(),
   categoryId: z.string().uuid('Invalid categoryId').optional(),
   page: z.coerce.number().int().min(1).default(1),

@@ -72,7 +72,12 @@ module.exports = async function orderScreens() {
     await wait(()=>button('Rozetka buzilgan') && !button('Suv oqyapti'),'category change');
     button('Santexnik').click();
     await wait(()=>button('Suv oqyapti')?.ariaPressed==='false','clear problem');
-    type('input[placeholder*="Chilonzor"]','Chilonzor');
+    await wait(()=>doc().querySelector('[name=regionCode]'),'regions');
+    const region=doc().querySelector('[name=regionCode]');
+    region.value='1726';
+    region.dispatchEvent(new (frame.contentWindow.Event)('change',{bubbles:true}));
+    await wait(()=>doc().querySelector('input[value="1726294"]'),'districts');
+    doc().querySelector('input[value="1726294"]').click();
     button('Boshqa muammo').click();
     await pause(50);
     button('E’lonni joylashtirish').click();
@@ -102,12 +107,12 @@ module.exports = async function orderScreens() {
     select([file],true);
     await wait(()=>has('1/5'),'camera input');
     // Force a real validation response to check form retention and retry.
-    type('input[placeholder*="Chilonzor"]','X'.repeat(101));
+    type('input[maxlength="240"]','X'.repeat(241));
     await pause(50);
     button('E’lonni joylashtirish').click();
     await wait(()=>button('Qayta urinish'),'failed submission');
     assert(has('1/5') && find('textarea').value.endsWith('Tavsif oxiri.'),'form retained');
-    type('input[placeholder*="Chilonzor"]','Chilonzor');
+    type('input[maxlength="240"]','');
     const submit=button('Qayta urinish');
     submit.click();
     submit.click();

@@ -14,7 +14,8 @@ function buildQueryString(params: ListMastersParams): string {
 
   if (params.categoryId) searchParams.set('categoryId', params.categoryId);
   if (params.categorySlug) searchParams.set('categorySlug', params.categorySlug);
-  if (params.district) searchParams.set('district', params.district);
+  if (params.regionCode) searchParams.set('regionCode', params.regionCode);
+  if (params.districtCode) searchParams.set('districtCode', params.districtCode);
   if (params.isAvailable !== undefined) {
     searchParams.set('isAvailable', String(params.isAvailable));
   }

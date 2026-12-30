@@ -10,6 +10,7 @@ import {
   signAccessToken,
 } from '../utils/jwt';
 import { hashPassword, verifyPassword } from '../utils/password';
+import { profileAreas } from './areas.service';
 import { verifyTelegramInitData } from '../utils/telegram';
 import { LoginInput, RegisterInput, TelegramLinkInput } from '../validators/auth.validator';
 
@@ -32,7 +33,7 @@ const userPublicSelect = {
       userId: true,
       bio: true,
       experienceYears: true,
-      districts: true,
+      districts: true, ...profileAreas,
       portfolioImages: true,
       isAvailable: true,
       verificationStatus: true,
@@ -242,7 +243,7 @@ export async function loginWithTelegram(initData: string) {
     select: userPublicSelect,
   });
 
-  if (user && (!user.isActive || user.role === 'ADMIN')) {
+  if (user && !user.isActive) {
     throw AppError.forbidden('Telegram orqali kirish yopiq.', 'ACCOUNT_DISABLED');
   }
   if (!user?.phoneVerifiedAt || user.phoneVerificationMethod !== 'TELEGRAM_CONTACT') {
@@ -263,7 +264,7 @@ export async function linkTelegram(input: TelegramLinkInput) {
   const telegramId = telegramIdentity(input.initData);
   const proof = await prisma.telegramLink.findUnique({
     where: { telegramId },
-    include: { user: { select: { passwordHash: true } } },
+    include: { user: { select: { passwordHash: true, role: true } } },
   });
   if (!input.consent || !proof || proof.expiresAt <= new Date()) {
     throw AppError.forbidden('Telefonni qayta tasdiqlang.', 'CONTACT_REQUIRED');
@@ -280,7 +281,7 @@ export async function linkTelegram(input: TelegramLinkInput) {
     const result = await tx.user.updateMany({
       where: {
         id: proof.userId, phone: proof.phone, passwordHash: proof.user.passwordHash,
-        role: { not: 'ADMIN' }, isActive: true, phoneVerifiedAt: null,
+        role: proof.user.role, isActive: true, phoneVerifiedAt: null,
         OR: [{ telegramId: null }, { telegramId }],
       },
       data: { telegramId, phoneVerifiedAt: new Date(), phoneVerificationMethod: 'TELEGRAM_CONTACT' },

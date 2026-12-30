@@ -34,8 +34,8 @@ async function shutdown(signal: string): Promise<void> {
       await prisma.$disconnect();
       console.log('[UstaTop Backend] Database connection closed.');
       process.exit(0);
-    } catch (error) {
-      console.error('[UstaTop Backend] Error while disconnecting Prisma:', error);
+    } catch {
+      console.error('[UstaTop Backend] Error while disconnecting Prisma');
       process.exit(1);
     }
   });
@@ -55,12 +55,12 @@ process.on('SIGTERM', () => {
   void shutdown('SIGTERM');
 });
 
-process.on('unhandledRejection', (reason: unknown) => {
-  console.error('[Unhandled Rejection]', reason);
+process.on('unhandledRejection', () => {
+  console.error('[Unhandled Rejection]');
 });
 
-process.on('uncaughtException', (error: Error) => {
-  console.error('[Uncaught Exception]', error);
+process.on('uncaughtException', () => {
+  console.error('[Uncaught Exception]');
   process.exit(1);
 });
 

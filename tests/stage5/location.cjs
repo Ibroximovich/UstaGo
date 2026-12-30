@@ -38,10 +38,14 @@ exports.run=async(ctx,{requests,logger,initData})=>{
   const feed=(q='')=>get(master,'/orders/feed'+q);
   const bid=(o,status)=>req(master,'POST','/orders/'+o.id+'/offers',{proposedPrice:12000,estimatedArrival:'Bir soat'},status);
   const image=await sharp({create:{width:10,height:10,channels:3,background:'blue'}}).png().toBuffer();
-  const base={title:'Suv oqyapti',categoryId:water.id,district:'Chilonzor'};
-  async function job(point={},district='Chilonzor',extra={}) {
+  const serve=includeThird=>req(master,'PATCH','/masters/me/profile',{regionCode:'1726',
+    districtCodes:['1726294','1726269',...(includeThird?['1726266']:[])]});
+  assert.equal(old.regionCode,'1726');
+  await serve(true);
+  const base={title:'Suv oqyapti',categoryId:water.id,regionCode:'1726',districtCode:'1726294'};
+  async function job(point={},districtCode='1726294',extra={}) {
     const form=new FormData();
-    for(const [k,v] of Object.entries({...base,district,...point,...extra}))form.append(k,String(v));
+    for(const [k,v] of Object.entries({...base,districtCode,...point,...extra}))form.append(k,String(v));
     form.append('files',new Blob([image],{type:'image/png'}),'test.png');
     return (await req(client,'POST','/orders',form,201)).d.order;
   }
@@ -64,9 +68,9 @@ exports.run=async(ctx,{requests,logger,initData})=>{
   pass('G02','coordinate validation, zero and master privacy');
 
   const near=await job(north(10)), almost=await job(north(49.9)), edge=await job(north(50));
-  const far=await job(north(50.1)), cross=await job(north(3.5),'Yunusobod');
-  const local=await job({},'  mIRZo  ulugBEK '), remote=await job({},'Sergeli');
-  const wrong=await job(origin,'Chilonzor',{categoryId:power.id,title:'Chiroq o‘rnatish'});
+  const far=await job(north(50.1)), cross=await job(north(3.5),'1726266');
+  const local=await job({},'1726269'), remote=await job({},'1726283');
+  const wrong=await job(origin,'1726294',{categoryId:power.id,title:'Chiroq o‘rnatish'});
   const east=await job({...origin,locationLng:70.25});
   const list=await feed();
   const find=o=>list.items.find(x=>x.id===o.id);
@@ -79,7 +83,7 @@ exports.run=async(ctx,{requests,logger,initData})=>{
   assert(!find(east) && !find(wrong));
   assert.equal(find(local).distanceKm,null);
   assert(!find(remote));
-  assert.equal((await feed('?district='+encodeURIComponent('mirzo  ULUGBEK'))).pagination.total,1);
+  assert.equal((await feed('?regionCode=1726&districtCode=1726269')).pagination.total,1);
   await photo(remote,404);
   await photo(local,200);
   await bid(remote,403);
@@ -105,6 +109,9 @@ exports.run=async(ctx,{requests,logger,initData})=>{
   assert.equal(selected.client.phone,client.user.phone);
   assert.equal(selected.locationLat,edge.locationLat);
   pass('G10','bid boundary, phone and precise GPS only after selection');
+  await serve(false);
+  assert(!(await feed()).items.some(o=>o.id===cross.id));
+  await bid(cross,403);
   await update();
   let fallback=await feed();
   assert.equal((await own()).locationLng,null);
@@ -114,6 +121,7 @@ exports.run=async(ctx,{requests,logger,initData})=>{
   await bid(cross,403);
   await photo(far,200);
   await update(origin);
+  await serve(true);
   await bid(cross,201);
   await update(north(90));
   await photo(cross,404);
@@ -169,7 +177,7 @@ exports.checkBrowser=async ctx=>{
   ctx.guard();
   const master=await ctx.prisma.masterProfile.findUniqueOrThrow({where:{id:masterId}});
   assert(master.isAvailable && master.locationLat===null && master.locationLng===null);
-  const order=await ctx.prisma.order.findFirstOrThrow({where:{district:'GPS testi'}});
+  const order=await ctx.prisma.order.findFirstOrThrow({where:{districtCode:'1726294',title:'Kran buzilgan'}});
   assert.equal(order.locationLat,41.3);
   assert.equal(order.locationLng,69.25);
   assert.equal(ctx.calls.length,0);

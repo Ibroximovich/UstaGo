@@ -6,6 +6,7 @@ import {
   VerificationStatus,
 } from '@prisma/client';
 import { queueClosed, queueMatch, queueNewOrder, queueDirectEnd, queueOfferSummary } from './orderNotice.service';
+import { checkAreaFilter, orderArea, validateAreas } from './areas.service';
 import { completeWork, cancelFinishNotices } from './work.service';
 import { DEFAULT_TTL_HOURS, matchingOpenOrders, matchesOpenOrder } from '../utils/orderMatching';
 import { orderProblems } from '../config/orderProblems';
@@ -126,6 +127,7 @@ export async function createOrder(clientId: string, input: CreateOrderInput, fil
   }
 
   const include = { category: { select: categorySelect }, _count: { select: { offers: true } } };
+  const [area] = await validateAreas(prisma, input.regionCode, [input.districtCode]);
   const photos = await prepareOrderPhotos(files);
   const order = await prisma.$transaction(async tx => {
     const target = input.targetMasterId;
@@ -153,7 +155,8 @@ export async function createOrder(clientId: string, input: CreateOrderInput, fil
         description: input.description,
         images: photos.map(photo => photo.id),
         photos: photos.length ? { create: photos } : undefined,
-        district: input.district,
+        district: area.name, regionCode: area.regionCode, districtCode: area.code,
+        address: input.address || null,
         locationLat: input.locationLat ?? null,
         locationLng: input.locationLng ?? null,
         preferredTime: input.preferredTime,
@@ -166,7 +169,7 @@ export async function createOrder(clientId: string, input: CreateOrderInput, fil
       include,
     });
     if (masterUser && !await matchesOpenOrder(tx, masterUser, created.id)) {
-      throw AppError.conflict('Manzil usta xizmat hududiga kirmaydi. GPS bo‘lsa masofa 50 km dan oshmasligi, aks holda tuman mos kelishi kerak.', 'OUTSIDE_SERVICE_AREA');
+      throw AppError.conflict('Usta ushbu viloyat va hududda xizmat ko‘rsatmaydi yoki masofa 50 km dan oshgan.', 'OUTSIDE_SERVICE_AREA');
     }
     await queueNewOrder(tx, created.id);
     return created;
@@ -206,7 +209,7 @@ export async function listMyOrders(clientId: string, query: MyOrdersQuery) {
         title: true,
         description: true,
         images: true,
-        district: true,
+        district: true, ...orderArea,
         locationLat: true,
         locationLng: true,
         preferredTime: true,
@@ -253,7 +256,8 @@ export async function listMyOrders(clientId: string, query: MyOrdersQuery) {
 export async function getOrdersFeed(userId: string, query: OrderFeedQuery) {
   await expireOverdueOrders();
 
-  const { page, limit, categoryId, district } = query;
+  await checkAreaFilter(query);
+  const { page, limit, categoryId, district, regionCode, districtCode } = query;
   const skip = (page - 1) * limit;
   const { orders, distances, total } = await prisma.$transaction(async tx => {
     const masterProfile = await tx.masterProfile.findUnique({
@@ -266,7 +270,7 @@ export async function getOrdersFeed(userId: string, query: OrderFeedQuery) {
 
     // Count before paging, even for a page beyond the end. Load details only for the requested IDs.
     const rows = await tx.$queryRaw<{ id: string | null; km: number | null; total: number }[]>`
-      WITH eligible AS (${matchingOpenOrders({ userId, categoryId, district })})
+      WITH eligible AS (${matchingOpenOrders({ userId, categoryId, district, regionCode, districtCode })})
       SELECT page.id, page.km, totals.total
       FROM (SELECT count(*)::int AS total FROM eligible) totals
       LEFT JOIN (
@@ -285,7 +289,7 @@ export async function getOrdersFeed(userId: string, query: OrderFeedQuery) {
         title: true,
         description: true,
         images: true,
-        district: true,
+        district: true, ...orderArea,
         preferredTime: true,
         status: true,
         maxOffers: true,
@@ -323,7 +327,7 @@ export async function getOrdersFeed(userId: string, query: OrderFeedQuery) {
       title: order.title,
       description: order.description,
       images: order.images,
-      district: order.district,
+      district: order.district, area: order.area, regionCode: order.regionCode, districtCode: order.districtCode,
       distanceKm: distances.get(order.id),
       preferredTime: order.preferredTime,
       status: order.status,
@@ -361,7 +365,7 @@ export async function getOrderById(orderId: string, user: AuthenticatedUser, pre
       title: true,
       description: true,
       images: true,
-      district: true,
+      district: true, ...orderArea, address: true,
       locationLat: true,
       locationLng: true,
       preferredTime: true,
@@ -462,7 +466,7 @@ export async function getOrderById(orderId: string, user: AuthenticatedUser, pre
       if ((preview || order.type === 'DIRECT') && await matchesOpenOrder(prisma, user.id, order.id)) {
         return {
           id: order.id, type: order.type, category: order.category, title: order.title, description: order.description,
-          district: order.district, preferredTime: order.preferredTime, images: order.images,
+          district: order.district, area: order.area, regionCode: order.regionCode, districtCode: order.districtCode, preferredTime: order.preferredTime, images: order.images,
           status: order.status, maxOffers: order.maxOffers, offersCount,
           expiresAt: order.expiresAt, createdAt: order.createdAt, offers: [], selectedOffer: null,
         };
@@ -471,14 +475,14 @@ export async function getOrderById(orderId: string, user: AuthenticatedUser, pre
     }
 
     const canSeeContact = canSeeOrderContact(masterProfile, order, myOffer);
-    const { locationLat, locationLng, client, directResult, ...orderFields } = order;
+    const { locationLat, locationLng, address, client, directResult, ...orderFields } = order;
 
     return {
       ...orderFields,
       ...(isSelectedMaster && complaintState),
       ...((order.workStop || order.status === 'CANCELLED') && { images: [] }),
       ...(order.type === 'DIRECT' && { directResult }),
-      ...(canSeeContact ? { locationLat, locationLng } : {}),
+      ...(canSeeContact ? { locationLat, locationLng, address } : {}),
       offersCount,
       client: {
         id: client.id,

@@ -22,8 +22,10 @@ function freshProcess(ctx, loggedOut, active) {
     const assert = require('node:assert/strict');
     assert(process.env.NODE_ENV==='test' && new URL(process.env.DATABASE_URL).hostname==='127.0.0.1');
     const tokens=JSON.parse(require('node:fs').readFileSync(0,'utf8'));
-    const app=require('./dist/app.js').createApp();
-    const db=require('./dist/config/prisma.js').prisma;
+    const src=require('node:fs').existsSync('./dist/app.js')?'./dist':'./src';
+    if(src==='./src')require('ts-node/register/transpile-only');
+    const app=require(src+'/app').createApp();
+    const db=require(src+'/config/prisma').prisma;
     const server=app.listen(0,'127.0.0.1',async()=>{
       try {
         for(const [i,token] of tokens.entries()){
@@ -64,7 +66,7 @@ exports.run = async (ctx,{fixtures,requests,initData,race,logger}) => {
   record('D08',all.items.length===10 && all.pagination.total===10 && all.items.every(u=>u.ordersCount===0));
   const water=cats[0].id, power=cats[1].id, mid=m[0].user.masterProfile.id;
   const job=async (u=a,categoryId=water)=>(await req(u,'POST','/orders',{title:categoryId===power?'Chiroq o‘rnatish':'Suv oqyapti',
-    description:'Tekshiruv uchun yetarli tavsif',district:'Namuna',categoryId},201)).d.order;
+    description:'Tekshiruv uchun yetarli tavsif',regionCode:'1726',districtCode:'1726294',categoryId},201)).d.order;
   const bid=(o,u=m[0],status=201)=>req(u,'POST','/orders/'+o.id+'/offers',{proposedPrice:10000,estimatedArrival:'Bir soat'},status);
   const match=(o,f,status=200)=>req(a,'PATCH','/orders/'+o.id+'/confirm-match',{offerId:f.id},status);
   const close=(o,status,http=200)=>req(a,'PATCH','/orders/'+o.id+'/close',{status},http);

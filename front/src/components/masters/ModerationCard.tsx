@@ -32,8 +32,9 @@ export function ModerationCard({ master: m, decide }: { master: AdminMasterItem;
       <div className="grid gap-3 rounded-xl bg-slate-50 p-3 sm:grid-cols-2">
         <div><p className="text-xs text-slate-500">Mutaxassislik va tajriba</p>
           {m.categories.map(c=>c.name).join(', ') || 'Ko‘rsatilmagan'} · {m.experienceYears} yil</div>
+        <div><p className="text-xs text-slate-500">Viloyat</p>{m.region?.name ?? 'Aniqlashtirilmagan'}</div>
         <div><p className="text-xs text-slate-500">Xizmat hududlari</p>{m.districts.join(', ') || 'Ko‘rsatilmagan'}</div>
-        <div><p className="text-xs text-slate-500">Yuborilgan vaqt</p>{m.submittedAt ? formatDateTime(m.submittedAt) : 'Avvalgi profil'}</div>
+        <div><p className="text-xs text-slate-500">Yuborilgan vaqt</p>{m.submittedAt ? new Date(m.submittedAt).toLocaleString('uz-UZ', { timeZone: 'Asia/Tashkent' }) : 'Avvalgi profil'}</div>
         <div>{m.verificationStatus === 'PENDING' && m.submittedAt ?
           <><p className="text-xs text-slate-500">Kutish vaqti</p>{waiting(m.submittedAt)}</> :
           <>{m.isAvailable ? 'Bo‘sh' : 'Band'} · {m.offersCount} ta taklif · {m.reviewsCount} ta baho</>}</div>
