@@ -23,6 +23,7 @@ interface Window {
       };
       ready?: () => void;
       expand?: () => void;
+      openLink?: (url: string) => void;
       openTelegramLink?: (url: string) => void;
       close?: () => void;
     };

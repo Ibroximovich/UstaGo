@@ -37,6 +37,7 @@ const host = '127.0.0.1', dbName = 'ustatop_test';
 const ui = process.argv.includes('--ui');
 const areas = process.argv.includes('--areas');
 const stage8 = process.argv.includes('--stage8');
+const kit = process.argv.includes('--kit');
 const stage7 = process.argv.includes('--stage7');
 const stage6 = process.argv.includes('--stage6');
 const apiOnly = process.argv.includes('--api-only');
@@ -102,7 +103,7 @@ function guard(env) {
 function copyAndBuild(app, apiUrl) {
   const dir=path.join(tmp,app);
   fs.mkdirSync(dir);
-  const files = app==='front' ? ['src','index.html','postcss.config.js','tailwind.config.js',
+  const files = app==='front' ? ['src','public','index.html','postcss.config.js','tailwind.config.js',
     'tsconfig.app.json','tsconfig.node.json','vite.config.ts'] : ['src','prisma'];
   for (const f of [...files,'tsconfig.json','package.json','node_modules']) {
     fs.cpSync(path.join(root,app,f),path.join(dir,f),{recursive:true,
@@ -164,6 +165,9 @@ async function main() {
     cli('validate');
     console.log('Prisma validate OK');
   }
+  if (kit) {
+    require('../kit/fixture.cjs')({back,tmp,schema,cfg,command,tool,sql,dbName,admin,port,host,pw,guard,stage8,stage6,telegramTests});
+  } else {
   const thirteenth=path.join(back,'prisma/migrations/20270101000000_order_flow');
   const pendingFlow=path.join(tmp,'thirteenth');
   if (telegramTests || moderation || stage3 || stage4 || stage5 || stage6 || stage7 || stage8 || areas) fs.renameSync(thirteenth,pendingFlow);
@@ -272,6 +276,7 @@ async function main() {
   cli('migrate','deploy');
   assert.equal(sql(dbName,'SELECT count(*) FROM "_prisma_migrations" WHERE finished_at IS NOT NULL'),'13');
   console.log('13 migrations OK');
+  }
   for(const k of Object.keys(process.env)) if(/^(PG|PRISMA|DATABASE|TELEGRAM|JWT|SEED_|VITE_|DIRECT_URL|SHADOW_DATABASE)/i.test(k)) delete process.env[k];
   Object.assign(process.env,cfg);
   // Windows locks loaded native modules until Node exits. Read the identical
@@ -330,6 +335,7 @@ async function main() {
     site.use(vite ? vite.middlewares : express.static(path.join(front,'dist')));
     try {
       web=await listen(site,uiPort);
+      if (kit && stage8 && !uiOnly) await require('../kit/browser.cjs')(ctx,front);
       await check();
     } finally { await vite?.close(); }
     if (stage4 || stage5 || stage6 || stage7 || stage8 || areas) await suite.checkBrowser(ctx);

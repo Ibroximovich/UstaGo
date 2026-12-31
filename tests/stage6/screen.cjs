@@ -56,7 +56,7 @@ module.exports=async function noticeScreens(){
     button('Ha, tanlayman').click();
     await wait(()=>has('Usta bilan bog‘lanish') && has('+998000660001'),'selected master');
     frame.src='/__notice/master';
-    await wait(()=>has('Mijoz bilan bog‘lanish') && has('+998000660000') && has('Mijoz lokatsiyasi') && has('41.3'),'client data');
+    await wait(()=>has('Mijoz bilan bog‘lanish') && has('+998000660000') && has('Mijoz lokatsiyasi') && button('Xaritada ochish') && button('Yo‘nalish olish') && !has('41.3'),'client data');
     for(const width of [360,1440]){
       frame.width=width;
       await wait(()=>win().innerWidth===width,'width');

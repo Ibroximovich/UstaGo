@@ -16,7 +16,7 @@ const INITIAL_CATEGORIES = [
 ] as const;
 
 async function main(): Promise<void> {
-  console.log('Starting UstaTop database seed...');
+  console.log('Starting UstaGo database seed...');
 
   // 1. Seed initial categories (idempotent via upsert)
   for (const category of INITIAL_CATEGORIES) {
@@ -38,7 +38,7 @@ async function main(): Promise<void> {
   console.log(`Seeded ${INITIAL_CATEGORIES.length} categories.`);
 
   // Never invent credentials or change an existing account.
-  const adminFullName = process.env.SEED_ADMIN_FULL_NAME || 'UstaTop Admin';
+  const adminFullName = process.env.SEED_ADMIN_FULL_NAME || 'UstaGo Admin';
   const adminPhoneRaw = process.env.SEED_ADMIN_PHONE;
   if (!adminPhoneRaw) {
     console.log('No admin phone configured. Skipping admin creation.');

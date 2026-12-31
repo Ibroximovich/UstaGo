@@ -91,9 +91,6 @@ export function RegisterPage() {
     <div className="mx-auto flex w-full max-w-lg flex-col justify-center px-4 py-10 sm:py-14">
       <Card padding="lg" className="space-y-6">
         <div className="space-y-2 text-center">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-accent-500 text-slate-950 shadow-sm">
-            <Wrench className="h-6 w-6" />
-          </div>
           <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
             Ro‘yxatdan o‘tish
           </h1>

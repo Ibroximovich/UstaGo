@@ -1,20 +1,18 @@
+import { BrandLogo } from '@/components/BrandLogo';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Loader2, Phone, Wrench } from 'lucide-react';
+import { Loader2, Phone } from 'lucide-react';
 import { Button, Card, Input } from '@/components/ui';
 import { useAuth } from '@/context/AuthContext';
 import { ApiError } from '@/services/api';
 import { botUrl, telegramLaunch } from '@/services/telegram';
 import type { AccountMode } from '@/types';
 
-function Panel({ title, children }: { title: string; children: ReactNode }) {
+function Panel({ title, children, embedded }: { title: string; children: ReactNode; embedded?: boolean }) {
   return (
     <div className="mx-auto w-full max-w-lg px-4 py-10 sm:py-16">
       <Card padding="lg" className="space-y-5">
-        <div className="flex items-center gap-2 font-extrabold text-slate-900">
-          <span className="rounded-xl bg-primary-600 p-2.5 text-white"><Wrench size={20} /></span>
-          UstaTop
-        </div>
+        {!embedded && <BrandLogo />}
         <h1 className="text-2xl font-extrabold tracking-tight">{title}</h1>
         {children}
       </Card>
@@ -38,13 +36,13 @@ export function BotButton({ verify = false }: { verify?: boolean }) {
         {verify ? 'Telefon raqamini tasdiqlash' : 'Telegram orqali kirish'}
       </Button>
       {help && <p role="alert" className="text-sm text-amber-800">
-        Bot havolasi sozlanmagan. UstaTop botining shaxsiy chatida /start buyrug‘ini yuboring.
+        Bot havolasi sozlanmagan. UstaGo botining shaxsiy chatida /start buyrug‘ini yuboring.
       </p>}
     </div>
   );
 }
 
-export function VerifyPhone() {
+export function VerifyPhone({ embedded = false }: { embedded?: boolean }) {
   const { user, refreshMe, retry } = useAuth();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
@@ -56,7 +54,7 @@ export function VerifyPhone() {
     setBusy(false);
   }
   return (
-    <Panel title="Telefon raqamini tasdiqlash">
+    <Panel embedded={embedded} title="Telefon raqamini tasdiqlash">
       <p className="text-slate-700">📱 Davom etish uchun telefon raqamingizni Telegram orqali tasdiqlang.</p>
       <p className="text-sm leading-6 text-slate-600">
         Botda /start tugmasini bosing, o‘z kontaktingizni ulashing va ilovani botdagi tugma orqali oching.
@@ -158,7 +156,7 @@ export function ModeButtons({ first = false }: { first?: boolean }) {
       {!first && role === 'CLIENT' && user.masterProfile?.verificationStatus === 'APPROVED' && !user.masterProfile.isAvailable && (
         <div className="space-y-2 rounded-xl bg-emerald-50 p-4 text-sm text-emerald-950">
           <strong>🎉 Tabriklaymiz! Profilingiz tasdiqlandi.</strong>
-          <p>Endi UstaTop orqali buyurtmalar olishingiz va mijozlarga o‘z xizmatlaringizni taklif qilishingiz mumkin.</p>
+          <p>Endi UstaGo orqali buyurtmalar olishingiz va mijozlarga o‘z xizmatlaringizni taklif qilishingiz mumkin.</p>
           <p>Ishni boshlash uchun «Bo‘shman» holatini yoqing.</p>
           <Button loading={!!pending} onClick={() => void choose('MASTER')}>🛠 Usta kabinetiga o‘tish</Button>
         </div>
@@ -204,7 +202,8 @@ export function AccountEntry({ children }: { children: ReactNode }) {
     ).catch(() => navigate('/', { replace: true }));
   }, [user, navigate, switchMode]);
   if (entry === 'loading') return (
-    <div role="status" className="flex min-h-screen items-center justify-center gap-3 text-sm font-semibold">
+    <div role="status" className="flex min-h-screen flex-col items-center justify-center gap-3 bg-white text-sm font-semibold">
+      <BrandLogo />
       <Loader2 className="animate-spin text-primary-600" />
       {telegramLaunch ? 'Telegram orqali kirilmoqda…' : 'Hisob tekshirilmoqda…'}
     </div>

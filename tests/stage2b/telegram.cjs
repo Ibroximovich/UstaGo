@@ -60,7 +60,7 @@ exports.run = async (ctx, { requests, initData, logger }) => {
     before.masterProfile.verificationStatus==='APPROVED' && before.orders[0].id===uuid(4) &&
     !before.phoneVerifiedAt && !before.preferredMode);
   await send(1,id,{text:'/start'});
-  record('B01',ctx.calls.length===1 && ctx.calls[0].text.includes('UstaTop') &&
+  record('B01',ctx.calls.length===1 && ctx.calls[0].text.includes('UstaGo') &&
     ctx.calls[0].reply_markup.keyboard[0][0].request_contact===true && !await lookup(id));
   await contact(2,id,'998 (00) 000-21-01');
   const created = await lookup(id);

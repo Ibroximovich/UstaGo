@@ -1,0 +1,23 @@
+.brand-logo {
+  display: block;
+  width: 132px;
+  max-width: 100%;
+  container-type: inline-size;
+}
+
+.brand-logo img {
+  width: 100%;
+  height: auto;
+  max-width: 100%;
+  object-fit: contain;
+}
+
+.brand-logo img + img {
+  display: none;
+  width: 38px;
+}
+
+@container (width < 96px) {
+  .brand-logo img:first-child { display: none; }
+  .brand-logo img + img { display: block; }
+}

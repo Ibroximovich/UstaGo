@@ -218,7 +218,7 @@ export function HomePage() {
       <section className="space-y-6">
         <div className="max-w-xl">
           <h2 className="text-2xl font-extrabold tracking-tight text-slate-900">
-            UstaTop qanday ishlaydi?
+            UstaGo qanday ishlaydi?
           </h2>
           <p className="mt-1 text-sm text-slate-600">
             3 ta sodda qadamda muammoingizni tez va ishonchli hal qiling
@@ -245,7 +245,7 @@ export function HomePage() {
       <section className="space-y-6">
         <div className="max-w-xl">
           <h2 className="text-2xl font-extrabold tracking-tight text-slate-900">
-            Nega aynan UstaTop?
+            Nega aynan UstaGo?
           </h2>
           <p className="mt-1 text-sm text-slate-600">
             Mijoz va ustalar xavfsizligi hamda qulayligi birinchi o‘rinda

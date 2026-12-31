@@ -252,7 +252,7 @@ export async function loginWithTelegram(initData: string) {
       throw AppError.conflict('Mavjud hisobni bog‘lash uchun rozilik kerak.', 'TELEGRAM_LINK_REQUIRED');
     }
     throw AppError.notFound(
-      'No UstaTop account is linked to this Telegram profile',
+      'No UstaGo account is linked to this Telegram profile',
       'TELEGRAM_USER_NOT_LINKED',
     );
   }

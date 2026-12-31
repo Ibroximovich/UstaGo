@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Eye, EyeOff, Lock, Phone, Wrench } from 'lucide-react';
+import { Eye, EyeOff, Lock, Phone } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Button, Card, Input } from '@/components/ui';
 import { useAuth } from '@/context/AuthContext';
@@ -66,9 +66,6 @@ export function LoginPage() {
     <div className="mx-auto flex w-full max-w-md flex-col justify-center px-4 py-10 sm:py-16">
       <Card padding="lg" className="space-y-6">
         <div className="space-y-2 text-center">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-primary-600 text-white shadow-sm">
-            <Wrench className="h-6 w-6" />
-          </div>
           <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
             Tizimga kirish
           </h1>

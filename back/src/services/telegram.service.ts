@@ -57,7 +57,7 @@ interface Message {
   contact?: { user_id?: number; phone_number: string };
 }
 
-const welcome = '👋 UstaTop platformasiga xush kelibsiz!\n\n' +
+const welcome = '👋 UstaGo platformasiga xush kelibsiz!\n\n' +
   'Ishonchli ustalarni toping yoki o‘z xizmatlaringiz orqali yangi buyurtmalar oling.\n\n' +
   'Davom etish uchun telefon raqamingizni ulashing.';
 const keyboard = {
@@ -69,7 +69,7 @@ function openApp(text: string) {
   return {
     text,
     reply_markup: {
-      inline_keyboard: [[{ text: 'UstaTop ilovasini ochish', web_app: { url: env.WEBAPP_URL } }]],
+      inline_keyboard: [[{ text: 'UstaGo ilovasini ochish', web_app: { url: env.WEBAPP_URL } }]],
     },
   };
 }
@@ -96,7 +96,7 @@ async function processUpdate(tx: Prisma.TransactionClient, updateId: number, msg
   }
   if (msg.text && /^\/start(?:@\w+)?(?:\s|$)/.test(msg.text)) {
     return linked?.phoneVerifiedAt
-      ? openApp('UstaTop platformasiga xush kelibsiz!')
+      ? openApp('UstaGo platformasiga xush kelibsiz!')
       : { text: welcome, reply_markup: keyboard };
   }
 
@@ -145,7 +145,7 @@ async function processUpdate(tx: Prisma.TransactionClient, updateId: number, msg
   const name = [msg.from.first_name, msg.from.last_name].filter(Boolean).join(' ').trim();
   await tx.user.create({
     data: {
-      fullName: Array.from(name || 'UstaTop foydalanuvchisi').slice(0, 120).join(''),
+      fullName: Array.from(name || 'UstaGo foydalanuvchisi').slice(0, 120).join(''),
       phone, telegramId, phoneVerifiedAt: new Date(), phoneVerificationMethod: 'TELEGRAM_CONTACT',
       // A Telegram-only account has no known password for the legacy web login.
       passwordHash: await hashPassword(randomBytes(32).toString('hex')),

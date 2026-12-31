@@ -1,3 +1,4 @@
+import { ClientLocation } from '@/components/ClientLocation';
 import {ArrivalTime,arrival} from '@/components/ArrivalTime';
 import {useVisibleRefresh} from '@/utils/useVisibleRefresh';
 import {ServicePoint,ChangeTime} from '@/components/ServicePoint';
@@ -86,6 +87,7 @@ export function OrderDetailPage() {
   const [reviewOpen, setReviewOpen] = useState(false);
   const [reviewSubmitted, setReviewSubmitted] = useState(false);
 
+  const [checkingAccess, setCheckingAccess] = useState(false);
   const serial=React.useRef(0);
   const loadOrder = useCallback(async (quiet=false) => {
     if (!id) return;
@@ -103,11 +105,15 @@ export function OrderDetailPage() {
       if (ticket!==serial.current)return;
       setOrder(null);
       setError(err instanceof ApiError ? err.message : 'Buyurtma ma’lumotlarini yuklab bo‘lmadi.');
-    } finally { if(ticket===serial.current)setLoading(false); }
+    } finally { if(ticket===serial.current){setLoading(false);setCheckingAccess(false);} }
   },[id]);
   useEffect(()=>{setMatchCandidate(null);setCloseAction(null);void loadOrder();return ()=>{serial.current++;};},[loadOrder]);
   const refresh=useCallback(()=>{void loadOrder(true);},[loadOrder]);
-  useVisibleRefresh(refresh,15000);
+  const recheck = useCallback(() => {
+    setCheckingAccess(true);
+    refresh();
+  }, [refresh]);
+  useVisibleRefresh(refresh, 15000, recheck);
 
   const handleCloseOrder = async () => {
     if (!order || !closeAction || actionLoading) return;
@@ -228,6 +234,10 @@ export function OrderDetailPage() {
   const isClientOwner = !!user && user.role !== 'ADMIN' && order.clientId === user.id;
   const isMaster = !!user?.masterProfile && !isClientOwner && role !== 'ADMIN';
   const myMasterOffer = isMaster ? order.offers?.[0] ?? null : null;
+  const selectedMaster = !checkingAccess && isMaster && order.id === id &&
+    order.status === 'MATCHED' && !order.workStop && order.selectedOffer?.status === 'ACCEPTED' &&
+    order.selectedOffer.id === order.selectedOfferId && order.selectedOffer.masterId === user?.masterProfile?.id &&
+    !!order.client?.phone;
   const direct = order.type === 'DIRECT';
   const openDirect = direct && order.status === 'OPEN';
   const pending = order.offers?.find(offer => offer.status === 'PENDING');
@@ -310,16 +320,16 @@ export function OrderDetailPage() {
         {order.scheduledAt && order.selectedOffer && <p className="font-bold text-primary-800">
             Kelish · {formatDateTime(order.scheduledAt)} (Toshkent) · {formatPriceUZS(order.selectedOffer.proposedPrice)}
           </p>}
-          {order.landmark && <p className="break-words text-sm">Mo‘ljal va izoh · {order.landmark}</p>}
+          {(!isMaster || selectedMaster) && order.landmark && <p className="break-words text-sm">Mo‘ljal va izoh · {order.landmark}</p>}
           {isClientOwner && order.status==='MATCHED' && order.selectedOffer && !order.workStop &&
             <div className="flex flex-wrap gap-2">
               {(!order.shareContact || !order.shareLocation) &&
                 <Button onClick={()=>setMatchCandidate(order.selectedOffer!)}>Telefon va lokatsiyani ulashish</Button>}
               {!order.hasOpenComplaint && !order.objectedAt && !order.finishRequestedAt && <ChangeTime order={order} reload={loadOrder}/>}
             </div>}
-          {order.address && <p className="break-words text-sm text-slate-700">Manzil: {order.address}</p>}
+          {(!isMaster || selectedMaster) && order.address && <p className="break-words text-sm text-slate-700">Manzil: {order.address}</p>}
         {/* Client phone visibility (ONLY when backend sends phone) */}
-        {isMaster && order.client?.phone && (
+        {selectedMaster && order.client?.phone && (
           <div className="flex flex-col gap-3 rounded-card border border-emerald-200 bg-emerald-50 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">
@@ -337,15 +347,7 @@ export function OrderDetailPage() {
           </div>
         )}
 
-        {isMaster && order.client?.phone && order.locationLat != null && order.locationLng != null && (
-          <p className="break-words text-sm font-medium text-slate-700">
-            Mijoz lokatsiyasi · {order.locationLat}, {order.locationLng}
-              <span className="mt-2 flex flex-wrap gap-4 font-bold text-primary-700">
-                <a target="_blank" rel="noreferrer" href={'https://www.openstreetmap.org/?mlat='+order.locationLat+'&mlon='+order.locationLng+'#map=18/'+order.locationLat+'/'+order.locationLng}>📍 Xaritada ochish</a>
-                <a target="_blank" rel="noreferrer" href={'https://www.google.com/maps/dir/?api=1&destination='+order.locationLat+','+order.locationLng}>🧭 Yo‘nalish olish</a>
-              </span>
-          </p>
-        )}
+        {selectedMaster && <ClientLocation lat={order.locationLat} lon={order.locationLng} />}
         {isClientOwner && order.selectedMasterPhone && (
           <a className="flex min-h-11 flex-wrap items-center gap-2 rounded-xl bg-emerald-50 p-3 font-semibold text-emerald-900"
             href={`tel:${order.selectedMasterPhone}`}>

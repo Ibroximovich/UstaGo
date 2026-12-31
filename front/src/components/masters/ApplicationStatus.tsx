@@ -42,7 +42,7 @@ export function ApplicationStatus({ profile, editing = false }: { profile: OwnMa
   if (status === 'APPROVED') return !profile.isAvailable && (
     <Card className="space-y-2 border-emerald-200 bg-emerald-50 text-sm leading-6 text-emerald-950">
       <h2 className="font-bold">🎉 Tabriklaymiz! Profilingiz tasdiqlandi.</h2>
-      <p>Endi UstaTop orqali buyurtmalar olishingiz va mijozlarga o‘z xizmatlaringizni taklif qilishingiz mumkin.</p>
+      <p>Endi UstaGo orqali buyurtmalar olishingiz va mijozlarga o‘z xizmatlaringizni taklif qilishingiz mumkin.</p>
       <p>Ishni boshlash uchun «Bo‘shman» holatini yoqing.</p>
       {editing && <Button loading={busy} onClick={() => void open('MASTER')}>🛠 Usta kabinetiga o‘tish</Button>}
     </Card>

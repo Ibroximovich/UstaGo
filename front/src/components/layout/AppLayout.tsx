@@ -1,3 +1,4 @@
+import { BrandLogo } from '@/components/BrandLogo';
 import React, { useEffect, useState } from 'react';
 import {
   Briefcase,
@@ -80,22 +81,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       {/* Sticky Header */}
       <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/95 backdrop-blur supports-[backdrop-filter]:bg-white/85">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
-          {/* Logo */}
-          <Link
-            to="/"
-            className="flex items-center gap-2.5 rounded-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
-          >
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-600 text-white shadow-sm">
-              <Wrench className="h-5 w-5" />
-            </div>
-            <div className="flex flex-col leading-none">
-              <span className="text-lg font-extrabold tracking-tight text-slate-900">
-                Usta<span className="text-accent-600">Top</span>
-              </span>
-              <span className="text-[11px] font-medium text-slate-500 hidden sm:block">
-                Ishonchli ustalar
-              </span>
-            </div>
+          <Link to="/" className="flex min-h-11 w-[132px] min-w-0 items-center rounded-control focus-visible:ring-2 focus-visible:ring-primary-500">
+            <BrandLogo />
           </Link>
 
           {/* Desktop Navigation */}
@@ -176,7 +163,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             onClick={() => setDrawerOpen(true)}
             aria-label="Menyuni ochish"
             aria-expanded={drawerOpen}
-            className="inline-flex h-11 w-11 items-center justify-center rounded-control border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 lg:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-control border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 lg:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
           >
             <Menu className="h-5 w-5" />
           </button>
@@ -199,9 +186,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
 
           <aside className="fixed inset-y-0 right-0 flex w-[min(320px,88vw)] flex-col bg-white shadow-modal">
             <div className="flex h-16 items-center justify-between border-b border-slate-100 px-4">
-              <span className="text-base font-extrabold text-slate-900">
-                Usta<span className="text-accent-600">Top</span>
-              </span>
+              <BrandLogo />
               <button
                 type="button"
                 onClick={() => setDrawerOpen(false)}
@@ -307,13 +292,12 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       {/* Footer */}
       <footer className="mt-auto border-t border-slate-200 bg-white">
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 px-4 py-6 text-center sm:flex-row sm:px-6 sm:text-left lg:px-8">
-          <div className="flex items-center gap-2">
-            <Wrench className="h-4 w-4 text-primary-600" />
-            <span className="text-sm font-bold text-slate-800">UstaTop</span>
-            <span className="text-xs text-slate-400">— Ishonchli ustalar platformasi</span>
+          <div className="flex flex-col items-center gap-1 sm:items-start">
+            <BrandLogo decorative />
+            <span className="text-xs text-slate-500">Ishonchli ustalar platformasi</span>
           </div>
           <p className="text-xs text-slate-500">
-            © {new Date().getFullYear()} UstaTop. Barcha huquqlar himoyalangan.
+            © {new Date().getFullYear()} UstaGo. Barcha huquqlar himoyalangan.
           </p>
         </div>
       </footer>

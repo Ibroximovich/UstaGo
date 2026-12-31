@@ -9,7 +9,7 @@ const submitted = '✅ Arizangiz muvaffaqiyatli yuborildi!\n\nMa’lumotlaringiz
 const messages = {
   SUBMITTED: submitted,
   RESUBMITTED: submitted,
-  APPROVED: '🎉 Tabriklaymiz! Profilingiz tasdiqlandi.\n\nEndi UstaTop orqali buyurtmalar olishingiz va mijozlarga o‘z xizmatlaringizni taklif qilishingiz mumkin.\n\nIshni boshlash uchun «Bo‘shman» holatini yoqing.',
+  APPROVED: '🎉 Tabriklaymiz! Profilingiz tasdiqlandi.\n\nEndi UstaGo orqali buyurtmalar olishingiz va mijozlarga o‘z xizmatlaringizni taklif qilishingiz mumkin.\n\nIshni boshlash uchun «Bo‘shman» holatini yoqing.',
   REJECTED: '❌ Arizangiz rad etildi.',
   BLOCKED: 'Usta profilingiz bloklandi.',
   UNBLOCKED: 'Usta profilingiz blokdan chiqarildi va qayta tekshiruvga yuborildi. Tekshiruv 24–48 soat davom etadi.',

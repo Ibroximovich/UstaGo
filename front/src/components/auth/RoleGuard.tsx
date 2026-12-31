@@ -34,6 +34,6 @@ export function RoleGuard({ allowedRoles, children, verifyPhone }: RoleGuardProp
     );
   }
 
-  if (verifyPhone && !user?.phoneVerifiedAt) return <VerifyPhone />;
+  if (verifyPhone && !user?.phoneVerifiedAt) return <VerifyPhone embedded />;
   return <>{children}</>;
 }
