@@ -1,3 +1,4 @@
+import { wakeModerationWorker } from './services/moderationNotice.service';
 import path from 'path';
 import cors from 'cors';
 import express, { Application } from 'express';
@@ -34,7 +35,14 @@ export function createApp(): Application {
   // Serve locally stored uploaded images publicly
   app.use('/uploads', express.static(path.resolve(env.UPLOAD_DIR)));
 
-  app.use(env.API_PREFIX, apiRoutes);
+  // Wake only after a successful mutation has committed.
+  app.use(env.API_PREFIX, (req, res, next) => {
+    if (['POST','PATCH','DELETE'].includes(req.method) &&
+        /^\/(orders|offers|telegram|admin\/complaints)(\/|$)/.test(req.path)) {
+      res.once('finish', () => { if (res.statusCode < 300) wakeModerationWorker(); });
+    }
+    next();
+  }, apiRoutes);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

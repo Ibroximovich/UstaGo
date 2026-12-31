@@ -244,7 +244,11 @@ model ModerationNotice {
   order         Order?         @relation(fields: [orderId], references: [id], onDelete: Cascade)
   recipient     User?          @relation(fields: [recipientId], references: [id], onDelete: Cascade)
 
-  @@unique([orderId, recipientId, kind])
+  eventKey       String    @default("") @map("event_key")
+  challenge      String?
+  challengeUntil DateTime? @map("challenge_until")
+
+  @@unique([orderId, recipientId, kind, eventKey], map: "notice_event_key")
   @@unique([profileId, revision, kind])
   @@index([sentAt, cancelledAt, nextAttemptAt])
   @@map("moderation_notices")
@@ -322,6 +326,15 @@ model Order {
   districtCode      String?            @map("district_code") @db.VarChar(10)
   area              District?          @relation(fields: [regionCode, districtCode], references: [regionCode, code], onDelete: Restrict)
   address           String?            @db.VarChar(240)
+  shareLocation     Boolean            @default(false) @map("share_location")
+  landmark          String?            @db.VarChar(240)
+  requestedAt       DateTime?          @map("requested_at")
+  scheduledAt       DateTime?          @map("scheduled_at")
+  workRevision      Int                @default(0) @map("work_revision")
+  promptAt          DateTime?          @map("prompt_at")
+  followUps         Int                @default(0) @map("follow_ups")
+  attention         String?
+  remindedAt        DateTime?          @map("reminded_at")
   finishRequestedAt DateTime?          @map("finish_requested_at")
   continuedAt       DateTime?          @map("continued_at")
   objectedAt        DateTime?          @map("objected_at")
@@ -393,6 +406,7 @@ model Offer {
   masterId         String      @map("master_id") @db.Uuid
   sharePhone       Boolean     @default(false) @map("share_phone")
   proposedPrice    Decimal     @map("proposed_price") @db.Decimal(12, 2)
+  scheduledAt      DateTime?   @map("scheduled_at")
   estimatedArrival String      @map("estimated_arrival") @db.VarChar(120)
   comment          String?     @db.Text
   status           OfferStatus @default(PENDING)

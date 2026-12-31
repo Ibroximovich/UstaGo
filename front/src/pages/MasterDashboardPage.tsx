@@ -1,3 +1,5 @@
+import {ArrivalTime,arrival} from '@/components/ArrivalTime';
+import {useVisibleRefresh} from '@/utils/useVisibleRefresh';
 import { AreaPicker } from '@/components/AreaPicker';
 import { OfferPhoneConsent } from '@/components/OfferPhoneConsent';
 import { OrderPhotos } from '@/components/OrderPhotos';
@@ -156,6 +158,9 @@ export function MasterDashboardPage() {
     return () => { window.clearInterval(interval); window.removeEventListener('focus', refresh); };
   }, [profile, refreshMe]);
 
+  useVisibleRefresh(useCallback(()=>{
+    if(profile) void (tab==='feed'?loadFeed():loadMyOffers());
+  },[profile,tab,loadFeed,loadMyOffers]));
   const updateLocation = async () => {
     if (!profile?.isAvailable || locating || togglingAvailability) return;
     setLocating(true);
@@ -199,8 +204,9 @@ export function MasterDashboardPage() {
       toast.error('To‘g‘ri narx kiriting (0 dan katta).');
       return;
     }
-    if (estimatedArrival.trim().length < 2) {
-      toast.error('Kelish vaqtini kiriting.');
+    const time=arrival(offerOrder,estimatedArrival);
+    if (!time) {
+      toast.error('Kelajakdagi kelish vaqtini kiriting.');
       return;
     }
 
@@ -209,7 +215,7 @@ export function MasterDashboardPage() {
       await createOffer(offerOrder.id, {
         sharePhone: new FormData(event.currentTarget).has('sharePhone'),
         proposedPrice: priceNum,
-        estimatedArrival: estimatedArrival.trim(),
+        ...time,
         ...(offerComment.trim() ? { comment: offerComment.trim() } : {}),
       });
       toast.success('Taklifingiz muvaffaqiyatli yuborildi!');
@@ -439,7 +445,7 @@ export function MasterDashboardPage() {
                       )}
                       <span className="inline-flex items-center gap-1">
                         <Clock className="h-3.5 w-3.5" />
-                        {preferredTimeLabels[order.preferredTime]}
+                        {order.requestedAt ? formatDateTime(order.requestedAt) : preferredTimeLabels[order.preferredTime]}
                       </span>
                       <span>Muddat: {formatDateTime(order.expiresAt)}</span>
                     </div>
@@ -464,7 +470,7 @@ export function MasterDashboardPage() {
                             variant="accent"
                             size="sm"
                             leftIcon={<Send className="h-4 w-4" />}
-                            onClick={() => setOfferOrder(order)}
+                            onClick={() => {setEstimatedArrival('');setOfferOrder(order);}}
                               disabled={!user?.phoneVerifiedAt || !profile?.isAvailable}
                           >
                             {order.type === 'DIRECT' ? 'Taklif yuborish' : 'Taklif berish'}
@@ -538,7 +544,7 @@ export function MasterDashboardPage() {
                 <div>
                   <h3 className="text-base font-bold text-slate-900">{offer.order.title}</h3>
                   <p className="mt-0.5 text-xs text-slate-500">
-                    {offer.order.district} • Kelish vaqti: {offer.estimatedArrival}
+                    {offer.order.district} • Kelish vaqti: {offer.scheduledAt ? formatDateTime(offer.scheduledAt) : offer.estimatedArrival}
                   </p>
                 </div>
 
@@ -610,12 +616,7 @@ export function MasterDashboardPage() {
             value={proposedPrice}
             onChange={(e) => setProposedPrice(e.target.value)}
           />
-          <Input
-            label="Kelish vaqti"
-            placeholder="Masalan: 40 daqiqa ichida"
-            value={estimatedArrival}
-            onChange={(e) => setEstimatedArrival(e.target.value)}
-          />
+          {offerOrder && <ArrivalTime order={offerOrder} value={estimatedArrival} change={setEstimatedArrival} />}
           <Textarea
             label="Izoh (ixtiyoriy)"
             placeholder="Ish haqida qisqa izoh..."

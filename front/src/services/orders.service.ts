@@ -85,10 +85,19 @@ export async function closeOrder(
   return response.data.order;
 }
 
-export async function confirmMatch(id: string, offerId: string, shareContact: boolean): Promise<OrderItem> {
-  const response = await api.patch<{ order: OrderItem }>(`/orders/${id}/confirm-match`, {
-    offerId,
-    shareContact,
-  });
-  return response.data.order;
+export interface ContactChoice {
+  locationLat:number;
+  locationLng:number;
+  address:string;
+  landmark:string;
+  shareContact:boolean;
+  shareLocation:boolean;
+  scheduledAt?:string;
+}
+export async function confirmMatch(id:string, offerId:string, choice:ContactChoice, existing=false) {
+  if (existing) await api.patch('/orders/'+id+'/contact',choice);
+  else await api.patch('/orders/'+id+'/confirm-match',{offerId,...choice});
+}
+export async function reschedule(id:string,scheduledAt:string) {
+  await api.patch('/orders/'+id+'/schedule',{scheduledAt});
 }

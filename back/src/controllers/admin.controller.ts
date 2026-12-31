@@ -11,7 +11,7 @@ import {
 } from '../validators/admin.validator';
 
 export const listComplaints = asyncHandler(async (req: Request, res: Response): Promise<void> => {
-  res.json({ success: true, data: await adminService.listComplaints(Number(req.query.page)) });
+  res.json({ success: true, data: await adminService.listComplaints(Number(req.query.page),req.query.id as string | undefined) });
 });
 
 export const resolveComplaint = asyncHandler(async (req: Request, res: Response): Promise<void> => {

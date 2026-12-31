@@ -90,7 +90,7 @@ export function AdminDashboardPage() {
   const { user: currentAdmin } = useAuth();
   const toast = useToast();
 
-  const [tab, setTab] = useState<AdminTab>('masters');
+  const [tab, setTab] = useState<AdminTab>(new URLSearchParams(window.location.search).has('complaint')?'complaints':'masters');
 
   // Stats
   const [stats, setStats] = useState<AdminStats | null>(null);
@@ -133,6 +133,7 @@ export function AdminDashboardPage() {
   const [orderCategoryId, setOrderCategoryId] = useState('');
   const [orderRegion, setOrderRegion] = useState('');
   const [orderDistrict, setOrderDistrict] = useState('');
+  const [attentionOnly,setAttentionOnly]=useState(false);
   const [unansweredOnly, setUnansweredOnly] = useState(false);
   const [orders, setOrders] = useState<AdminOrderItem[]>([]);
   const [loadingOrders, setLoadingOrders] = useState(false);
@@ -204,6 +205,7 @@ export function AdminDashboardPage() {
         categoryId: orderCategoryId || undefined,
         regionCode: orderRegion || undefined,
         districtCode: orderDistrict || undefined,
+        attentionOnly,
         unansweredOnly: unansweredOnly ? true : undefined,
         page: 1,
         limit: 50,
@@ -214,7 +216,7 @@ export function AdminDashboardPage() {
     } finally {
       setLoadingOrders(false);
     }
-  }, [orderStatus, orderCategoryId, orderRegion, orderDistrict, unansweredOnly]);
+  }, [orderStatus, orderCategoryId, orderRegion, orderDistrict, unansweredOnly, attentionOnly]);
 
   useEffect(() => {
     void loadStats();
@@ -464,7 +466,7 @@ export function AdminDashboardPage() {
         ))}
       </div>
 
-      {tab === 'complaints' && <ComplaintList />}
+      {tab === 'complaints' && <ComplaintList id={params.get('complaint') || undefined} />}
       {/* TAB 1: MASTERS */}
       {tab === 'masters' && (
         <div className="space-y-4">
@@ -550,7 +552,11 @@ export function AdminDashboardPage() {
                 className="h-4 w-4 rounded border-slate-300 text-primary-600 focus:ring-primary-500"
               />
               <span>Faqat javobsizlar</span>
-            </label>
+              </label>
+              <label className="flex min-h-11 items-center gap-2 text-sm font-semibold">
+                <input type="checkbox" checked={attentionOnly} onChange={e=>setAttentionOnly(e.target.checked)} />
+                Admin e’tibori kerak
+              </label>
           </div>
 
           {loadingOrders ? (
@@ -577,6 +583,8 @@ export function AdminDashboardPage() {
                   <div className="space-y-1.5 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <OrderStatusBadge status={order.status} />
+                      {order.attention && <Badge variant="warning">{order.attention==='DELIVERY'
+                        ? 'Telegram xabari yetkazilmadi' : '48 soat · Mijoz tasdig‘i kutilmoqda'}</Badge>}
                       <Badge variant="primary">{order.type === 'DIRECT' ? 'Shaxsiy so‘rov · DIRECT' : 'Umumiy · BROADCAST'}</Badge>
                       <Badge variant="primary">{order.category.name}</Badge>
                       <Badge variant={order.offersCount === 0 ? 'warning' : 'neutral'}>

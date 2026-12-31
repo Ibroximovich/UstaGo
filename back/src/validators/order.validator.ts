@@ -26,7 +26,8 @@ export const createOrderSchema = z
     address: z.string().trim().max(240).optional(),
     locationLat: coordinate(90),
     locationLng: coordinate(180),
-    preferredTime: z.nativeEnum(PreferredTime).default(PreferredTime.TODAY),
+    preferredTime: z.nativeEnum(PreferredTime).default(PreferredTime.NOW),
+    requestedAt: z.string().datetime().optional(),
     expiresInHours: z.coerce
       .number()
       .min(1, 'expiresInHours must be at least 1 hour')
@@ -84,7 +85,7 @@ export const directActionSchema = z.object({
 export type DirectAction = z.infer<typeof directActionSchema>;
 
 export const workActionSchema = z.object({
-  action: z.enum(['REQUEST','OBJECT','CONTINUE','NO_SHOW','UNABLE','RESTART']),
+  action: z.enum(['REQUEST','WORKING','OBJECT','CONTINUE','NO_SHOW','UNABLE','RESTART']),
 }).strict();
 
 export const complaintSchema = z.object({
@@ -102,8 +103,18 @@ export const closeOrderSchema = z.object({
   }),
 });
 
-export const confirmMatchSchema = z.object({
-  shareContact: z.boolean().default(false),
+export const shareSchema = z.object({
+  shareContact: z.literal(true),
+  shareLocation: z.literal(true),
+  locationLat: z.number().finite().min(-90).max(90),
+  locationLng: z.number().finite().min(-180).max(180),
+  address: z.string().trim().max(240).optional(),
+  landmark: z.string().trim().max(240).optional(),
+}).strict();
+export const scheduleSchema = z.object({ scheduledAt: z.string().datetime() }).strict();
+export type ShareInput = z.infer<typeof shareSchema>;
+export const confirmMatchSchema = shareSchema.extend({
+  scheduledAt: z.string().datetime().optional(),
   offerId: z.string().uuid('Invalid offerId'),
 });
 

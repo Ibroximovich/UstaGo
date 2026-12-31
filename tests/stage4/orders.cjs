@@ -45,7 +45,7 @@ exports.run = async (ctx,{requests,logger}) => {
   const base={title:'Suv oqyapti',regionCode:'1726',districtCode:'1726294',categoryId:water};
   const create=(actor,data,status=201)=>req(actor,'POST','/orders',data,status);
   await create(unverified,base,403);
-  const empty=(await create(a,base)).d.order;
+  const empty=(await create(a,{...base,preferredTime:'TODAY',requestedAt:new Date(Date.now()+5*3600000).toISOString().slice(0,10)+'T18:59:00.000Z'})).d.order;
   assert.equal(empty.description,'');
   assert.deepEqual(empty.images,[]);
   assert.equal(empty.status,'OPEN');
@@ -53,12 +53,12 @@ exports.run = async (ctx,{requests,logger}) => {
   assert.equal(empty.clientId,a.user.id);
   const ttl=(o,h)=>assert(Math.abs(Date.parse(o.expiresAt)-Date.parse(o.createdAt)-h*3600000)<60000);
   ttl(empty,12);
-  pass('Q03','verified owner, no images or description, default TTL');
+  pass('Q03','verified owner, no images or description, today TTL');
   const otherProblem={...base,title:'Boshqa muammo'};
   for(const data of [{...base,title:''},{...base,title:'Chiroq o‘rnatish'},
     {...base,title:'Ixtiyoriy nom'},otherProblem,{...otherProblem,description:'  '},
     {...base,description:'a'.repeat(1001)},{...base,districtCode:''}]) await create(a,data,400);
-  const detailed=(await create(a,{...otherProblem,description:'a'.repeat(1000),preferredTime:'TOMORROW'})).d.order;
+  const detailed=(await create(a,{...otherProblem,description:'a'.repeat(1000),preferredTime:'TOMORROW',requestedAt:new Date(Math.floor(Date.now()/60000)*60000+86400000).toISOString()})).d.order;
   assert.equal(detailed.description.length,1000);
   ttl(detailed,24);
   await db.category.update({where:{id:power.id},data:{isActive:false}});
@@ -130,8 +130,8 @@ exports.run = async (ctx,{requests,logger}) => {
   assert.equal(feed.category.id,water);
   assert(!('phone' in feed.client || 'locationLat' in feed || 'locationLng' in feed));
   pass('Q09','master preview without phone or GPS');
-  const bid=(await req(master,'POST','/orders/'+one.id+'/offers',{proposedPrice:25000,estimatedArrival:'30 daqiqa'},201)).d.offer;
-  await req(a,'PATCH','/orders/'+one.id+'/confirm-match',{offerId:bid.id});
+  const bid=(await req(master,'POST','/orders/'+one.id+'/offers',{proposedPrice:25000,arrivalMinutes:30,sharePhone:true},201)).d.offer;
+  await req(a,'PATCH','/orders/'+one.id+'/confirm-match',{offerId:bid.id,shareContact:true,shareLocation:true,locationLat:one.locationLat,locationLng:one.locationLng});
   await read(master,200);
   await read(second,404);
   await db.order.update({where:{id:five.id},data:{expiresAt:new Date(Date.now()-1000)}});

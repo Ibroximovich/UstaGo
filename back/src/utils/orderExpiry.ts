@@ -1,3 +1,4 @@
+import { wakeModerationWorker } from '../services/moderationNotice.service';
 import { OrderStatus, Prisma } from '@prisma/client';
 import { prisma } from '../config/prisma';
 
@@ -46,6 +47,7 @@ export function startOrderExpiryScheduler(intervalMs = 60_000): () => void {
     try {
       const expiredCount = await expireOverdueOrders();
       await processWorkDeadlines();
+      wakeModerationWorker();
       if (expiredCount > 0) {
         console.log(`[OrderExpiry] Marked ${expiredCount} overdue order(s) as EXPIRED.`);
       }

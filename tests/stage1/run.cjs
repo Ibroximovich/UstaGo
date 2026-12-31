@@ -9,6 +9,23 @@ const { execFileSync } = require('node:child_process');
 const assert = require('node:assert/strict');
 const root = path.resolve(__dirname, '../..');
 const scratch = fs.realpathSync(process.env.STAGE1_TEMP || (fs.existsSync('D:/')?'D:/':os.tmpdir()));
+// Windows may retain the test working directory until native modules unload.
+// Run the restart suite in a child so cleanup happens after all DB handles are released.
+if (process.platform==='win32' && process.argv.includes('--stage8') && !process.send) {
+  const child=require('node:child_process').fork(__filename,process.argv.slice(2),{windowsHide:true});
+  let finished;
+  child.on('message',message=>{if(message?.stopped)finished=message.stopped;});
+  child.once('exit',code=>{
+    process.exitCode=code??1;
+    if(!finished){process.exitCode=1;return;}
+    const dir=fs.realpathSync(finished);
+    assert(dir===finished && path.dirname(dir)===scratch && /^ustatop-stage1-[a-z0-9]{6}$/i.test(path.basename(dir)));
+    assert(!fs.existsSync(path.join(dir,'pgdata','postmaster.pid')));
+    fs.rmSync(dir,{recursive:true,maxRetries:12,retryDelay:250});
+    console.log('Temporary directory removed');
+  });
+  return;
+}
 const tmp = fs.mkdtempSync(path.join(scratch, 'ustatop-stage1-'));
 assert(path.dirname(tmp)===scratch && /^ustatop-stage1-[a-z0-9]{6}$/i.test(path.basename(tmp)));
 const pg = process.env.STAGE1_PG_BIN || 'C:/Program Files/PostgreSQL/18/bin';
@@ -127,7 +144,7 @@ async function main() {
   sql('postgres','CREATE DATABASE ustatop_test');
   exactUrl='postgresql://'+admin+':'+pw+'@'+host+':'+port+'/'+dbName;
   Object.assign(cfg,{NODE_ENV:'test',DATABASE_URL:exactUrl,JWT_SECRET:secret(),JWT_EXPIRES_IN:'15m',
-    TELEGRAM_ADMIN_CHAT_ID:(areas || moderation)?'99000001':'-99000001',TELEGRAM_BOT_TOKEN:secret(),TELEGRAM_WEBHOOK_SECRET:secret(),WEBAPP_URL:origin,CORS_ORIGIN:origin,API_PREFIX:'/api',
+    TELEGRAM_ADMIN_CHAT_ID:(areas || moderation || stage8)?'99000001':'-99000001',TELEGRAM_BOT_TOKEN:secret(),TELEGRAM_WEBHOOK_SECRET:secret(),WEBAPP_URL:origin,CORS_ORIGIN:origin,API_PREFIX:'/api',
     PORT:String(apiPort),UPLOAD_DIR:path.join(tmp,'uploads'),BCRYPT_SALT_ROUNDS:'8',
     JWT_REFRESH_EXPIRES_DAYS:'1',MAX_FILE_SIZE_MB:'5'});
   guard(cfg);
@@ -147,6 +164,9 @@ async function main() {
     cli('validate');
     console.log('Prisma validate OK');
   }
+  const thirteenth=path.join(back,'prisma/migrations/20270101000000_order_flow');
+  const pendingFlow=path.join(tmp,'thirteenth');
+  if (telegramTests || moderation || stage3 || stage4 || stage5 || stage6 || stage7 || stage8 || areas) fs.renameSync(thirteenth,pendingFlow);
   const twelfth=path.join(back,'prisma/migrations/20261231000000_service_areas');
   const pendingAreas=path.join(tmp,'twelfth');
   if (telegramTests || moderation || stage3 || stage4 || stage5 || stage6 || stage7 || stage8 || areas) fs.renameSync(twelfth,pendingAreas);
@@ -241,10 +261,17 @@ async function main() {
     require('../areas/areas.cjs').legacy(query=>sql(dbName,query));
   }
   if (fs.existsSync(pendingAreas)) fs.renameSync(pendingAreas,twelfth);
+  if (areas) {
+    guard(cfg);
+    cli('migrate','deploy');
+    assert.equal(sql(dbName,'SELECT count(*) FROM "_prisma_migrations" WHERE finished_at IS NOT NULL'),'12');
+    require('../areas/areas.cjs').beforeFlow(query=>sql(dbName,query));
+  }
+  if (fs.existsSync(pendingFlow)) fs.renameSync(pendingFlow,thirteenth);
   guard(cfg);
   cli('migrate','deploy');
-  assert.equal(sql(dbName,'SELECT count(*) FROM "_prisma_migrations" WHERE finished_at IS NOT NULL'),'12');
-  console.log('12 migrations OK');
+  assert.equal(sql(dbName,'SELECT count(*) FROM "_prisma_migrations" WHERE finished_at IS NOT NULL'),'13');
+  console.log('13 migrations OK');
   for(const k of Object.keys(process.env)) if(/^(PG|PRISMA|DATABASE|TELEGRAM|JWT|SEED_|VITE_|DIRECT_URL|SHADOW_DATABASE)/i.test(k)) delete process.env[k];
   Object.assign(process.env,cfg);
   // Windows locks loaded native modules until Node exits. Read the identical
@@ -356,6 +383,10 @@ main().catch(e=>{console.error('STOP',String(e.stack).replaceAll(pw,'[test]').re
     process.chdir(root);
     if (!fs.existsSync(path.join(data,'postmaster.pid')) && fs.realpathSync(tmp)===tmp &&
         path.dirname(tmp)===scratch && /^ustatop-stage1-[a-z0-9]{6}$/i.test(path.basename(tmp))) {
+      if(process.platform==='win32' && stage8 && process.send) {
+        process.send({stopped:tmp});
+        return;
+      }
       fs.rmSync(tmp,{recursive:true,maxRetries:12,retryDelay:250});
       console.log('Temporary directory removed');
     }

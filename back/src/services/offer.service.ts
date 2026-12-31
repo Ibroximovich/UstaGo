@@ -1,3 +1,4 @@
+import { appointmentText, future } from '../utils/appointment';
 import { OfferStatus, OrderStatus, Prisma, VerificationStatus } from '@prisma/client';
 import { prisma } from '../config/prisma';
 import { AppError } from '../utils/appError';
@@ -9,6 +10,8 @@ import { CreateOfferInput, MyOffersQuery } from '../validators/offer.validator';
 
 interface LockedOrderForOffer {
   id: string;
+  preferred_time: string;
+  created_at: Date;
   client_id: string;
   category_id: string;
   status: OrderStatus;
@@ -59,7 +62,7 @@ export async function createOffer(orderId: string, userId: string, input: Create
   const created = await orderTransaction(async (tx) => {
     // Row-level lock guarantees atomic enforcement of maxOffers (prevents 5th/6th offer race condition)
     const lockedRows = await tx.$queryRaw<LockedOrderForOffer[]>`
-      SELECT id, client_id, status, expires_at, max_offers, category_id, target_master_id
+      SELECT id, preferred_time, created_at, client_id, status, expires_at, max_offers, category_id, target_master_id
       FROM orders
       WHERE id = ${orderId}::uuid
       FOR UPDATE
@@ -144,13 +147,21 @@ export async function createOffer(orderId: string, userId: string, input: Create
       await expireOverdueOrders(tx, orderId);
       return null;
     }
+    const immediate = order.preferred_time === 'NOW';
+    if (immediate ? !input.arrivalMinutes || input.scheduledAt : input.arrivalMinutes !== undefined) {
+      throw AppError.badRequest('Kelish vaqtini tekshiring.');
+    }
+    const scheduledAt = immediate
+      ? new Date(Math.ceil(Date.now()/60000 + input.arrivalMinutes!) * 60000)
+      : future(input.scheduledAt, order.preferred_time, order.created_at);
     const offer = await tx.offer.create({
       data: {
         orderId,
         masterId: masterProfile.id,
         sharePhone: input.sharePhone,
         proposedPrice: new Prisma.Decimal(input.proposedPrice.toFixed(2)),
-        estimatedArrival: input.estimatedArrival,
+        scheduledAt,
+        estimatedArrival: immediate ? input.arrivalMinutes + ' daqiqa' : appointmentText(scheduledAt),
         comment: input.comment ?? null,
         status: OfferStatus.PENDING,
       },
@@ -159,7 +170,7 @@ export async function createOffer(orderId: string, userId: string, input: Create
         orderId: true,
         masterId: true,
         proposedPrice: true,
-        estimatedArrival: true,
+        estimatedArrival: true, scheduledAt: true,
         comment: true,
         status: true,
         createdAt: true,
@@ -201,7 +212,7 @@ export async function listMyOffers(userId: string, query: MyOffersQuery) {
         id: true,
         orderId: true,
         proposedPrice: true,
-        estimatedArrival: true,
+        estimatedArrival: true, scheduledAt: true,
         comment: true,
         status: true,
         createdAt: true,
@@ -210,11 +221,11 @@ export async function listMyOffers(userId: string, query: MyOffersQuery) {
             id: true,
             title: true, type: true,
             district: true,
-            preferredTime: true,
+            preferredTime: true, scheduledAt: true,
             status: true,
             expiresAt: true,
             selectedOfferId: true,
-            shareContact: true,
+            shareContact: true, shareLocation: true, workStop: true,
             category: {
               select: {
                 id: true,
@@ -246,9 +257,11 @@ export async function listMyOffers(userId: string, query: MyOffersQuery) {
 
       return {
         ...offer,
+        scheduledAt: offer.status==='ACCEPTED' ? offer.order.scheduledAt ?? offer.scheduledAt : offer.scheduledAt,
         proposedPrice: Number(offer.proposedPrice),
         order: {
           ...offer.order,
+          scheduledAt:offer.status==='ACCEPTED' ? offer.order.scheduledAt : undefined,
           client: {
             id: offer.order.client.id,
             fullName: offer.order.client.fullName,

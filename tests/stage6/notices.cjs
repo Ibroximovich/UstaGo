@@ -118,10 +118,10 @@ exports.run=async(ctx,{requests,initData,logger})=>{
   await req(winner,'GET','/orders/'+order.id+'/images/'+order.images[0]);
   await req(outside,'GET','/orders/'+order.id+'/images/'+order.images[0],undefined,404);
   pass(3,'private preview, photo permissions, no bot photos or private fields');
-  const bid=async(o,i,price,sharePhone=false)=>(await req(masters[i],'POST','/orders/'+o.id+'/offers',{
-    proposedPrice:price,estimatedArrival:'20 daqiqa',comment:'MAXFIY TAVSIF',sharePhone},201)).d.offer;
+  const bid=async(o,i,price,sharePhone=true)=>(await req(masters[i],'POST','/orders/'+o.id+'/offers',{
+    proposedPrice:price,arrivalMinutes:20,comment:'MAXFIY TAVSIF',sharePhone},201)).d.offer;
   const withdraw=(i,f)=>req(masters[i],'PATCH','/offers/'+f.id+'/withdraw');
-  const match=(o,f,shareContact=false)=>req(client,'PATCH','/orders/'+o.id+'/confirm-match',{offerId:f.id,shareContact});
+  const match=(o,f,shareContact=false)=>req(client,'PATCH','/orders/'+o.id+'/confirm-match',{offerId:f.id,shareContact,shareLocation:true,...coords});
   const close=o=>req(client,'PATCH','/orders/'+o.id+'/close',{status:'CANCELLED'});
   const summary=o=>db.moderationNotice.findFirstOrThrow({where:{orderId:o.id,kind:'OFFERS'}});
   const first=await bid(order,1,150000,true);
@@ -151,7 +151,7 @@ exports.run=async(ctx,{requests,initData,logger})=>{
   const matched=calls.slice(before);
   assert.equal(matched.filter(c=>c.text.includes('🔒') && c.reply_markup.inline_keyboard.length===0).length,13);
   assert(matched.some(c=>c.chat_id===tg(1) && c.text.includes('qabul qilindi') && c.text.includes('150 000')));
-  assert(matched.some(c=>c.chat_id===tg(0) && c.text.includes('Akmal Karimov') && c.text.includes('4.8') && c.text.includes('20 daqiqa')));
+  assert(matched.some(c=>c.chat_id===tg(0) && c.text.includes('Akmal Karimov') && c.text.includes('4.8') && c.text.includes('soat ')));
   privateData(matched);
   assert.equal((await detail(client,order)).selectedMasterPhone,winner.user.phone);
   const selected=await detail(winner,order);
@@ -163,7 +163,10 @@ exports.run=async(ctx,{requests,initData,logger})=>{
   pass(5,'match notifications, button removal, bilateral consent and rejected master');
 
   const no=await job();
-  await match(no,await bid(no,1,150000));
+  const oldOffer=await bid(no,1,150000);
+  await match(no,oldOffer,true);
+  await db.order.update({where:{id:no.id},data:{shareContact:false,shareLocation:false}});
+  await db.offer.update({where:{id:oldOffer.id},data:{sharePhone:false}});
   const hidden=await detail(winner,no);
   assert(!hidden.client.phone && !('locationLat' in hidden) && !('locationLng' in hidden));
   assert(!(await detail(client,no)).selectedMasterPhone);
@@ -186,7 +189,8 @@ exports.run=async(ctx,{requests,initData,logger})=>{
   await close(full);
   const closing=calls.length;
   await tick();
-  assert(calls.length>closing && calls.slice(closing).every(c=>c.method==='editMessageText' && !c.reply_markup.inline_keyboard.length));
+  assert.equal(calls.slice(closing).filter(c=>c.text.includes('bekor qildi')).length,4);
+  assert(calls.slice(closing).filter(c=>!c.text.includes('bekor qildi')).every(c=>c.method==='editMessageText' && !c.reply_markup.inline_keyboard.length));
   pass(7,'pause at five, resume and cancel');
   const expired=await job();
   await tick();
@@ -213,12 +217,12 @@ exports.run=async(ctx,{requests,initData,logger})=>{
     await tick();
     assert((await db.moderationNotice.findUniqueOrThrow({where:{id:row.id}})).sentAt);
   };
-  await retry('NEW_ORDER','RATE_LIMIT');
+  await retry('NEW_ORDER','HTTP_429');
   const offer=await bid(single,1,70000);
   mock.failure={error_code:503};
   await tick();
   assert.equal(await db.offer.count({where:{id:offer.id}}),1);
-  await retry('OFFERS','DELIVERY_FAILED');
+  await retry('OFFERS','HTTP_503');
   pass(9,'429 retry_after and temporary failure without rollback');
   const prior=(await summary(single)).messageId;
   await withdraw(1,offer);
@@ -310,13 +314,13 @@ exports.mount=(site,ctx,front,{initData})=>{
     if(req.query.orderId!==ctx.uiOrder || !actor)return next();
     const signed=initData(actor,Math.floor(Date.now()/1000));
     const sdk='<script>window.Telegram={WebApp:{initData:'+JSON.stringify(signed)+'}};</script>';
-    res.set('Cache-Control','no-store').send(html.replace('<head>','<head>'+sdk));
+    res.set('Content-Security-Policy',"img-src 'self' data: blob:").set('Cache-Control','no-store').send(html.replace('<head>','<head>'+sdk));
   });
 };
 
 exports.checkBrowser=async ctx=>{
   ctx.guard();
   const order=await ctx.prisma.order.findUniqueOrThrow({where:{id:ctx.uiOrder},include:{selectedOffer:true}});
-  assert(order.status==='MATCHED' && order.shareContact && order.selectedOffer.sharePhone);
+  assert(order.status==='MATCHED' && order.shareContact && order.shareLocation && order.selectedOffer.sharePhone && order.locationLng>69.2505 && order.locationLng<69.252);
   console.log('UI DB PASS match and both consents persisted');
 };

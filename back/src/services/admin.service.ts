@@ -1,3 +1,4 @@
+import { resolveIssue } from './work.service';
 import { OrderStatus, Prisma, VerificationStatus } from '@prisma/client';
 import { prisma } from '../config/prisma';
 import { AppError } from '../utils/appError';
@@ -11,17 +12,17 @@ import { expireOverdueOrders } from '../utils/orderExpiry';
 import { profileAreas, orderArea, checkAreaFilter } from './areas.service';
 import { reviewWindow } from './moderationNotice.service';
 
-export async function listComplaints(page: number) {
+export async function listComplaints(page: number, id?:string) {
   const limit = 20;
   const [rows, total] = await prisma.$transaction([
-    prisma.complaint.findMany({
+    prisma.complaint.findMany({ where:{id},
       orderBy: [{ status: 'asc' }, { createdAt: 'desc' }, { id: 'asc' }], skip: (page - 1) * limit, take: limit,
       include: { order: { select: {
         client: { select: { id: true, fullName: true } },
         selectedOffer: { select: { master: { select: { user: { select: { fullName: true } } } } } },
       } } },
     }),
-    prisma.complaint.count(),
+    prisma.complaint.count({where:{id}}),
   ]);
   return {
     items: rows.map(({ order, ...item }) => ({
@@ -33,10 +34,7 @@ export async function listComplaints(page: number) {
 }
 
 export async function resolveComplaint(id: string, resolvedById: string, adminNote: string) {
-  const result = await prisma.complaint.updateMany({
-    where: { id, status: 'OPEN' }, data: { status: 'RESOLVED', resolvedById, resolvedAt: new Date(), adminNote },
-  });
-  if (!result.count) throw AppError.conflict('Ochiq shikoyat topilmadi.', 'COMPLAINT_NOT_OPEN');
+  return resolveIssue(id,resolvedById,adminNote);
 }
 
 export async function listMasters(query: AdminListMastersQuery) {
@@ -147,6 +145,7 @@ export async function listOrders(query: AdminListOrdersQuery) {
     ...(status ? { status } : {}),
     ...(categoryId ? { categoryId } : {}),
     ...(district ? { district } : {}),
+    ...(query.attentionOnly && { attention: { not: null } }),
     ...(unansweredOnly ? { offers: { none: { status: { not: 'REJECTED' as const } } } } : {}),
   };
 
@@ -158,7 +157,7 @@ export async function listOrders(query: AdminListOrdersQuery) {
         title: true,
         district: true, ...orderArea,
         preferredTime: true,
-        status: true,
+        status: true, attention:true,
         maxOffers: true,
         selectedOfferId: true,
         expiresAt: true,

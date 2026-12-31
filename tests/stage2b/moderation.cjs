@@ -109,7 +109,7 @@ exports.run = async (ctx,{requests,logger}) => {
   await tick();
   const retry=await db.moderationNotice.findFirstOrThrow({where:{kind:'APPROVED'}});
   record('V16',(await own()).verificationStatus==='APPROVED' && !(await own()).isAvailable &&
-    retry.attempts===1 && retry.lastError==='DELIVERY_FAILED' && !retry.sentAt);
+    retry.attempts===1 && retry.lastError==='HTTP_503' && !retry.sentAt);
   ctx.telegramMock.fail=false;
   await tick();
   assert.equal(ctx.calls.length,7,await diagnostics());
@@ -119,7 +119,7 @@ exports.run = async (ctx,{requests,logger}) => {
     (await db.moderationNotice.findUnique({where:{id:retry.id}})).attempts===2);
   const job=async u=>(await req(u,'POST','/orders',{categoryId:categories[0].id,regionCode:'1722',districtCode:'1722203',title:'Chiroq o‘rnatish',description:'Sinov uchun buyurtma'},201)).d.order;
   const order=await job(client);
-  const bid=http=>req(actor,'POST','/orders/'+order.id+'/offers',{proposedPrice:70000,estimatedArrival:'Bir soat'},http);
+  const bid=http=>req(actor,'POST','/orders/'+order.id+'/offers',{proposedPrice:70000,arrivalMinutes:60,sharePhone:true},http);
   record('V18',(await bid(403)).code==='MASTER_UNAVAILABLE');
   await available();
   const photo=await upload('portfolio');
@@ -165,7 +165,7 @@ exports.run = async (ctx,{requests,logger}) => {
   record('V28',(await own()).user.phone==='+998000008888' && !!(await own()).user.phoneVerifiedAt);
   await available();
   const f=(await bid(201)).d.offer;
-  await req(client,'PATCH','/orders/'+order.id+'/confirm-match',{offerId:f.id});
+  await req(client,'PATCH','/orders/'+order.id+'/confirm-match',{offerId:f.id,shareContact:true,shareLocation:true,locationLat:41.3,locationLng:69.25});
   await edit({fullName:'Ism Familiya'},409);
   await edit({portfolioImages:[photo]});
   const row=await db.order.findUniqueOrThrow({where:{id:order.id}});

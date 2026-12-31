@@ -82,7 +82,7 @@ async function fixtures(ctx,record) {
   const profile=async (i,body)=> (await req(m[i],body?'PATCH':'GET','/masters/me/profile',body)).d.profile;
   const toggle=async (i,isAvailable)=> (await req(m[i],'PATCH','/masters/me/availability',{isAvailable})).d.profile;
   const denied = await req(a,'POST','/orders',{categoryId:cats[0].id,title:'Suv oqyapti',description:text,
-    ...primaryArea,preferredTime:'TODAY'},null);
+    ...primaryArea,preferredTime:'NOW'},null);
   record('P04',denied.s===403 && denied.code==='PHONE_NOT_VERIFIED' && await db.order.count()===0 &&
     !(await mine(a)).phoneVerifiedAt,'U04 before verification '+denied.s);
   // Prepare verified identities only after proving the unverified account cannot order.
@@ -236,11 +236,11 @@ exports.run=async ctx=>{
   await profile(0,{portfolioImages:[url]});
   t('M05',fs.readFileSync(path.join(ctx.tmp,url)).equals(bytes) && (await pub()).portfolioImages[0]===url);
   const order=async (_scenario,extra={},actor=a)=>(await req(actor,'POST','/orders',
-    {title:extra.categoryId===power.id?'Chiroq o‘rnatish':'Suv oqyapti',description:text,categoryId:water.id,...primaryArea,preferredTime:'TODAY',...extra},201)).d.order;
+    {title:extra.categoryId===power.id?'Chiroq o‘rnatish':'Suv oqyapti',description:text,categoryId:water.id,...primaryArea,preferredTime:'NOW',...extra},201)).d.order;
   const detail=async (o,u=a)=>(await get(u,'/orders/'+o.id)).order;
   const state=o=>db.order.findUniqueOrThrow({where:{id:o.id},include:{offers:true,review:true}});
-  const bid=(o,u,price=150000)=>attempt(u,'POST','/orders/'+o.id+'/offers',{proposedPrice:price,estimatedArrival:'25 daqiqa',comment:'Sinov taklifi'});
-  const take=(o,id,u=a)=>attempt(u,'PATCH','/orders/'+o.id+'/confirm-match',{offerId:id,shareContact:true});
+  const bid=(o,u,price=150000)=>attempt(u,'POST','/orders/'+o.id+'/offers',{proposedPrice:price,arrivalMinutes:25,sharePhone:true,comment:'Sinov taklifi'});
+  const take=(o,id,u=a)=>attempt(u,'PATCH','/orders/'+o.id+'/confirm-match',{offerId:id,shareContact:true,shareLocation:true,...coords});
   const close=(o,status,u=a)=>attempt(u,'PATCH','/orders/'+o.id+'/close',{status});
   const withdraw=(u,id)=>attempt(u,'PATCH','/offers/'+id+'/withdraw');
   const review=(o,rating,u=a)=>attempt(u,'POST','/reviews',{orderId:o.id,rating,comment:'Sinov bahosi'});
@@ -248,7 +248,7 @@ exports.run=async ctx=>{
   const history=async u=> (await get(u,'/offers/my?limit=50')).items;
   const live=await order('Sinov asosiy',coords);
   const electric=await order('Elektrik sinov',{categoryId:power.id,...otherArea,preferredTime:'NOW'},b);
-  const blank=await order('Javobsiz sinov',{...otherArea,preferredTime:'TOMORROW'});
+  const blank=await order('Javobsiz sinov',{...otherArea,preferredTime:'TOMORROW',requestedAt:new Date(Math.floor(Date.now()/60000)*60000+86400000).toISOString()});
   const valid=await state(live);
   t('C09',live.title==='Suv oqyapti' && valid.title===live.title && valid.description===text && valid.district===place && valid.categoryId===water.id && valid.maxOffers===5 && valid.clientId===a.user.id);
   const ttlMatches=(o,h)=>Math.abs((Date.parse(o.expiresAt)-Date.parse(o.createdAt))/3600000-h)<0.01;
@@ -282,7 +282,8 @@ exports.run=async ctx=>{
   t('C20',(await get(a,'/orders/my?status=COMPLETED')).items[0].id===live.id);
 
   const full=await order('Beshta ketma-ket',{expiresInHours:6});
-  t('C10',[live,electric,blank,full].every((o,i)=>ttlMatches(o,[12,4,24,6][i])));
+  const today=await order('Bugungi vaqt',{preferredTime:'TODAY',requestedAt:new Date(Date.now()+5*3600000).toISOString().slice(0,10)+'T18:59:00.000Z'});
+  t('C10',[today,electric,blank,full].every((o,i)=>ttlMatches(o,[12,4,24,6][i])));
   const codes=[];
   for(const u of same)codes.push((await bid(full,u)).s);
   let row=await state(full);

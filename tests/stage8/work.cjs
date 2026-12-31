@@ -15,7 +15,7 @@ exports.run=async(ctx,{requests,initData,logger})=>{
   const old=await db.order.findFirstOrThrow();
   assert(old.description==='old' && old.type==='BROADCAST' && !old.completedAt);
   const password='StageEight!903',phone='+998000770099';
-  await db.user.update({where:{phone},data:{passwordHash:await require(path.join(ctx.back,'node_modules/bcryptjs')).hash(password,8)}});
+  await db.user.update({where:{phone},data:{telegramId:'99000001',phoneVerifiedAt:new Date(),phoneVerificationMethod:'TELEGRAM_CONTACT',passwordHash:await require(path.join(ctx.back,'node_modules/bcryptjs')).hash(password,8)}});
   const admin=ctx.admin=(await req(null,'POST','/auth/login',{phone,password})).d;
   const actors=[],profiles=[];
   for(let i=0;i<=6;i++){
@@ -32,8 +32,8 @@ exports.run=async(ctx,{requests,initData,logger})=>{
   const base={categoryId:category.id,title:'Kran buzilgan',regionCode:'1726',districtCode:'1726294',description:'MAXFIY',
     preferredTime:'NOW',locationLat:41.3,locationLng:69.25};
   const bid=async(o,i=1,status=201,sharePhone=true)=>(await req(actors[i],'POST','/orders/'+o.id+'/offers',
-    {proposedPrice:150000,estimatedArrival:'15 daqiqa',sharePhone},status)).d?.offer;
-  const take=(o,f,shareContact=true)=>req(client,'PATCH','/orders/'+o.id+'/confirm-match',{offerId:f.id,shareContact});
+    {proposedPrice:150000,arrivalMinutes:15,sharePhone},status)).d?.offer;
+  const take=(o,f,shareContact=true)=>req(client,'PATCH','/orders/'+o.id+'/confirm-match',{offerId:f.id,shareContact,shareLocation:true,locationLat:41.3,locationLng:69.25});
   const job=async(direct=false,photo=false)=>{
     let data={...base,requestId:randomUUID(),...(direct && {type:'DIRECT',targetMasterId:profiles[1]})};
     if(photo){
@@ -48,7 +48,16 @@ exports.run=async(ctx,{requests,initData,logger})=>{
     await take(o,await bid(o));
     return o;
   };
-  const ui=async()=>{ctx.ui=[await job(true),await job(),await job(),await job(true)];};
+  const ui=async()=>{
+    ctx.ui=[await job(true),await job(),await job(),await job(true),await job()];
+    ctx.remote=async action=>{
+      ctx.guard();
+      const route='/orders/'+ctx.ui[4].id;
+      if(action==='request')await req(master,'PATCH',route+'/work',{action:'REQUEST'});
+      else if(action==='cancel')await req(client,'PATCH',route+'/close',{status:'CANCELLED'});
+      else throw Error('unknown test action');
+    };
+  };
   if(process.argv.includes('--ui-only'))return ui();
   const act=(o,action,who=client,status=200)=>req(who,'PATCH','/orders/'+o.id+'/work',{action},status);
   const close=(o,status='COMPLETED',expect=200,afterObjection=false)=>req(client,'PATCH','/orders/'+o.id+'/close',{status,afterObjection},expect);
@@ -67,9 +76,9 @@ exports.run=async(ctx,{requests,initData,logger})=>{
   await act(o,'REQUEST',master);
   assert.equal(+(await row(o)).finishRequestedAt,+start);
   await tick();await tick();
-  const requested=calls.filter(c=>c.text.startsWith('Usta ishni yakunlaganini'));
+  const requested=calls.filter(c=>c.text.includes('USTA ISHNI YAKUNLAGANINI'));
   assert.equal(requested.length,1);
-  assert(requested[0].chat_id==='88000' && requested[0].reply_markup.inline_keyboard[0][0].web_app.url.includes(o.id));
+  assert(requested[0].chat_id==='88000' && requested[0].reply_markup.inline_keyboard.some(([b])=>b.web_app?.url.includes(o.id)));
   pass(1,'migration, assignment, immutable request time and single notification');
   await deadlines(at(start,23.99));
   assert(!(await row(o)).notices.some(n=>n.kind==='FINISH_REMINDER'));
@@ -79,9 +88,11 @@ exports.run=async(ctx,{requests,initData,logger})=>{
   assert.equal((await row(o)).status,'MATCHED');
   await Promise.all([deadlines(at(start,48)),deadlines(at(start,48))]);await tick();
   const auto=await row(o);
-  assert(auto.status==='COMPLETED' && auto.completionMode==='AUTO' && !auto.review && +auto.completedAt===+at(start,48));
-  assert.deepEqual(calls.filter(c=>c.text.includes('avtomatik yakunlandi.')).map(c=>c.chat_id).sort(),['88000','88001']);
-  pass(2,'24h reminder and 48h completion, concurrent schedulers, no auto rating');
+  assert(auto.status==='MATCHED' && !auto.completionMode && !auto.review && !auto.completedAt && auto.attention==='WAITING');
+  assert.equal(auto.notices.filter(n=>n.kind==='ADMIN_ATTENTION' && n.sentAt).length,1);
+  await review(o,client,5,409);
+  await close(o);
+  pass(2,'24h reminder, concurrent 48h escalation, only client completes');
   await review(o,other,5,403);await review(o,client,6,400);await review(o,client,4,201);await review(o,client,2,409);
   const profile=await db.masterProfile.findUniqueOrThrow({where:{id:profiles[1]}});
   assert(profile.ratingCount===1 && +profile.ratingAvg===4 && (await detail(o)).review.id);
@@ -99,11 +110,12 @@ exports.run=async(ctx,{requests,initData,logger})=>{
   await deadlines(at(new Date(),60));
   const held=await row(objected);
   assert(held.objectedAt && held.status==='MATCHED' && held.notices.find(n=>n.kind==='FINISH_REQUEST').cancelledAt);
-  await act(objected,'CONTINUE');await act(objected,'REQUEST',master,409);
+  await act(objected,'CONTINUE');await act(objected,'REQUEST',master);
+  assert.equal((await row(objected)).notices.filter(n=>n.kind==='FINISH_REQUEST').length,2);
   await deadlines(at(new Date(),72));
   assert((await row(objected)).continuedAt && (await row(objected)).status==='MATCHED');
-  await close(objected,'COMPLETED',409);await close(objected,'COMPLETED',200,true);
-  pass(5,'objection survives fresh request, later explicit client confirmation');
+  await close(objected,'COMPLETED',409,true);await close(objected,'COMPLETED');
+  pass(5,'objection cleared after continue, fresh request, later explicit client confirmation');
   const disputed=await job();
   await act(disputed,'REQUEST',master);
   await complain(disputed,other,'CONDUCT',403);await complain(disputed,client,'CLIENT_ISSUE',403);
@@ -120,7 +132,7 @@ exports.run=async(ctx,{requests,initData,logger})=>{
   await resolve(issue.id);await resolve(issue.id,409);
   await deadlines(at(new Date(),55));assert.equal((await row(disputed)).status,'MATCHED');
   await resolve(issue2.id);await deadlines(at(new Date(),55));
-  assert.equal((await row(disputed)).completionMode,'AUTO');
+  assert.equal((await row(disputed)).status,'MATCHED');
   assert((await list()).every(c=>c.status==='RESOLVED' && c.adminNote==='Tekshirildi'));
   assert.equal((await db.masterProfile.findUniqueOrThrow({where:{id:profiles[1]}})).verificationStatus,'APPROVED');
   pass(6,'complaint roles, admin authorization and automatic hold until all resolved');
@@ -159,8 +171,10 @@ exports.run=async(ctx,{requests,initData,logger})=>{
   const deliveries=calls.slice(marker).filter(c=>c.text.startsWith('🔔') && c.reply_markup.inline_keyboard[0][0].web_app.url.includes(next.id));
   assert.deepEqual(deliveries.map(c=>c.chat_id).sort(),['88002','88003','88004','88005','88006']);
   pass(8,'parallel restart, new audience and protected photo copy');
-  const five=await Promise.all([2,3,4,5,6].map(i=>bid(next,i,201,false)));
-  await take(next,five[0],false);
+  const five=await Promise.all([2,3,4,5,6].map(i=>bid(next,i,201,true)));
+  await take(next,five[0],true);
+  await db.order.update({where:{id:next.id},data:{shareContact:false,shareLocation:false}});
+  await db.offer.update({where:{id:five[0].id},data:{sharePhone:false}});
   assert(!(await detail(next,other)).client.phone && !(await detail(next,other)).locationLat && !(await detail(next)).selectedMasterPhone);
   await deadlines(at(new Date(),60));
   assert.equal((await row(next)).status,'MATCHED');
@@ -181,6 +195,7 @@ exports.run=async(ctx,{requests,initData,logger})=>{
   assert(decision.objectedAt ? decision.status==='MATCHED' : decision.status==='COMPLETED');
   assert(calls.every(c=>!/(MAXFIY|99800088|41\.3|69\.25|Sinov izohi)/.test(c.text)));
   pass(11,'objection vs completion and bot privacy');
+  await require('./flow.cjs')(ctx,{client,master,other,admin,req,base,bid,job,row,detail,act,close,complain,resolve,deadlines,tick,record});
   finish();
   if(!process.argv.includes('--api-only'))await ui();
 };
@@ -189,6 +204,9 @@ exports.mount=(site,ctx,front,{initData})=>{
   ctx.guard();
   const html=fs.readFileSync(path.join(front,'dist/index.html'),'utf8')
     .replace(/<link[^>]*fonts\.g(?:oogleapis|static)\.com[^>]*>/g,'');
+  site.post('/__remote/:action',async(req,res)=>{
+    try{await ctx.remote(req.params.action);res.sendStatus(200);}catch{res.sendStatus(500);}
+  });
   site.get('/__work/:index/:actor',(req,res)=>{
     res.redirect('/?orderId='+ctx.ui[+req.params.index].id+'&actor='+req.params.actor);
   });
@@ -208,6 +226,6 @@ exports.checkBrowser=async ctx=>{
   assert(done.completionMode==='CLIENT' && done.finishRequestedAt && done.review.rating===3);
   assert(report.complaints[0].status==='RESOLVED' && report.complaints[0].adminNote==='UI qaror' && report.restartedAs.type==='BROADCAST');
   assert(unable.workStop==='UNABLE' && unable.status==='CANCELLED');
-  assert(objected.objectedAt && objected.continuedAt && objected.status==='MATCHED');
+  assert(!objected.objectedAt && objected.continuedAt && objected.status==='MATCHED');
   console.log('UI DB PASS request, rating, complaint resolution, restart, unable, objection');
 };

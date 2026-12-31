@@ -1,8 +1,11 @@
+import { wakeModerationWorker } from '../services/moderationNotice.service';
 import { timingSafeEqual } from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import { env } from '../config/env';
-import { handleTelegramMessage, sendTelegram } from '../services/telegram.service';
+import { botDecision } from '../services/work.service';
+import { AppError } from '../utils/appError';
+import { handleTelegramMessage, sendTelegram, webAppUrl } from '../services/telegram.service';
 import { asyncHandler } from '../utils/asyncHandler';
 
 const router = Router();
@@ -33,6 +36,38 @@ router.post('/webhook', asyncHandler(async (req, res) => {
     return;
   }
 
+  const cb = z.object({
+    update_id:z.number().int().safe().nonnegative(),
+    callback_query:z.object({
+      id:z.string().min(1).max(128), from:z.object({id,is_bot:z.literal(false)}),
+      data:z.string().max(64).regex(/^w:[a-f0-9-]{36}:[A-Z]+(?::[a-f0-9]{12})?$/),
+      message:z.object({message_id:id,chat:z.object({type:z.literal('private'),id})}),
+    }),
+  }).safeParse(req.body);
+  if (cb.success) {
+    const q=cb.data.callback_query;
+    let answer='Tugma eskirgan yoki ruxsat yo‘q. Buyurtmani ilovada oching.';
+    if (q.message.chat.id===q.from.id && z.string().uuid().safeParse(q.data.split(':')[1]).success) {
+      try {
+        const result=await botDecision(cb.data.update_id,String(q.from.id),q.message.message_id,q.data);
+        if (!result.confirm) wakeModerationWorker();
+        answer=result.confirm?'Qaroringizni 2 daqiqa ichida tasdiqlang.':result.text;
+        try {
+          const url=webAppUrl();
+          url.searchParams.set('orderId',result.orderId);
+          await sendTelegram(q.from.id,{text:result.text,reply_markup:{inline_keyboard:[
+            ...(result.confirm?[[{text:'Tasdiqlash',callback_data:result.confirm}]]:[]),
+            [{text:'Buyurtmani ochish',web_app:{url:url.href}}],
+          ]}},q.message.message_id);
+        } catch { answer='Buyurtmaning joriy holatini ilovada tekshiring.'; }
+      } catch (error) {
+        if (!(error instanceof AppError)) throw error;
+      }
+    }
+    // Telegram accepts a Bot API method in the webhook response.
+    res.json({method:'answerCallbackQuery',callback_query_id:q.id,text:answer,show_alert:true});
+    return;
+  }
   const update = updateSchema.safeParse(req.body);
   if (update.success) {
     const { message, update_id } = update.data;

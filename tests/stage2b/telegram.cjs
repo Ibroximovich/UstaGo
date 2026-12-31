@@ -78,7 +78,7 @@ exports.run = async (ctx, { requests, initData, logger }) => {
 
   const jobBody={categoryId:uuid(3),title:'Chiroq o‘rnatish',description:'Sinov uchun tavsif',regionCode:'1722',districtCode:'1722203'};
   const job=(actor,status=201)=>req(actor,'POST','/orders',jobBody,status);
-  const bid=(actor,o,status)=>req(actor,'POST','/orders/'+o.id+'/offers',{ proposedPrice:10000,estimatedArrival:'Bir soat' },status);
+  const bid=(actor,o,status)=>req(actor,'POST','/orders/'+o.id+'/offers',{ proposedPrice:10000,arrivalMinutes:60,sharePhone:true },status);
   const web=(await req(null,'POST','/auth/login',{phone:oldPhone,password})).d;
   const denied=await job(web,403);
   const actor=(await auth(id)).d;
@@ -140,7 +140,7 @@ exports.run = async (ctx, { requests, initData, logger }) => {
   record('B15',self.code==='SELF_OFFER' && await db.offer.count({where:{orderId:first.id}})===0);
   // Deliberately prepare a legacy self-reference to exercise both guards independently.
   const own=await db.offer.create({data:{masterId:master.id,orderId:first.id,proposedPrice:10,estimatedArrival:'Sinov'}});
-  const pick=await req(actor,'PATCH','/orders/'+first.id+'/confirm-match',{offerId:own.id},403);
+  const pick=await req(actor,'PATCH','/orders/'+first.id+'/confirm-match',{offerId:own.id,shareContact:true,shareLocation:true,locationLat:41.3,locationLng:69.25},403);
   record('B22',pick.code==='SELF_MATCH' && (await db.order.findUnique({where:{id:first.id}})).status==='OPEN');
   await db.order.update({where:{id:first.id},data:{status:'COMPLETED',selectedOfferId:own.id}});
   await db.offer.update({where:{id:own.id},data:{status:'ACCEPTED'}});

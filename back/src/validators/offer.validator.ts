@@ -10,16 +10,13 @@ export const offerIdParamsSchema = z.object({
 });
 
 export const createOfferSchema = z.object({
-  sharePhone: z.boolean().default(false),
+  sharePhone: z.literal(true),
   proposedPrice: z.coerce
     .number({ required_error: 'proposedPrice is required' })
     .positive('proposedPrice must be greater than 0')
     .max(999_999_999.99, 'proposedPrice is too large'),
-  estimatedArrival: z
-    .string({ required_error: 'estimatedArrival is required' })
-    .trim()
-    .min(2, 'estimatedArrival must be at least 2 characters')
-    .max(120, 'estimatedArrival must be at most 120 characters'),
+  arrivalMinutes: z.number().int().min(1).max(1440).optional(),
+  scheduledAt: z.string().datetime().optional(),
   comment: z
     .string()
     .trim()

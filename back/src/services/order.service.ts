@@ -1,3 +1,5 @@
+import { future } from '../utils/appointment';
+import { queueWork, queueTimers } from './orderNotice.service';
 import {
   OfferStatus,
   OrderStatus,
@@ -17,7 +19,7 @@ import { AppError } from '../utils/appError';
 import { canSeeOrderContact, contactMasterSelect } from '../utils/orderContact';
 import { expireOverdueOrders, orderTransaction } from '../utils/orderExpiry';
 import {
-  CreateOrderInput,
+  ConfirmMatchInput, CreateOrderInput,
   DirectAction,
   MyOrdersQuery,
   OrderFeedQuery,
@@ -160,6 +162,7 @@ export async function createOrder(clientId: string, input: CreateOrderInput, fil
         locationLat: input.locationLat ?? null,
         locationLng: input.locationLng ?? null,
         preferredTime: input.preferredTime,
+        requestedAt: input.preferredTime === 'NOW' ? null : future(input.requestedAt, input.preferredTime),
         status: OrderStatus.OPEN,
         type: input.type, targetMasterId: target,
         maxOffers: target ? 1 : DEFAULT_MAX_OFFERS,
@@ -212,7 +215,7 @@ export async function listMyOrders(clientId: string, query: MyOrdersQuery) {
         district: true, ...orderArea,
         locationLat: true,
         locationLng: true,
-        preferredTime: true,
+        preferredTime: true, requestedAt: true,
         status: true,
         maxOffers: true,
         selectedOfferId: true,
@@ -224,7 +227,7 @@ export async function listMyOrders(clientId: string, query: MyOrdersQuery) {
           select: {
             id: true,
             proposedPrice: true,
-            estimatedArrival: true,
+            estimatedArrival: true, scheduledAt: true,
             status: true,
             master: { select: masterSummarySelect },
           },
@@ -290,7 +293,7 @@ export async function getOrdersFeed(userId: string, query: OrderFeedQuery) {
         description: true,
         images: true,
         district: true, ...orderArea,
-        preferredTime: true,
+        preferredTime: true, requestedAt: true,
         status: true,
         maxOffers: true,
         expiresAt: true,
@@ -309,7 +312,7 @@ export async function getOrdersFeed(userId: string, query: OrderFeedQuery) {
           select: {
             id: true,
             proposedPrice: true,
-            estimatedArrival: true,
+            estimatedArrival: true, scheduledAt: true,
             status: true,
             createdAt: true,
           },
@@ -329,7 +332,7 @@ export async function getOrdersFeed(userId: string, query: OrderFeedQuery) {
       images: order.images,
       district: order.district, area: order.area, regionCode: order.regionCode, districtCode: order.districtCode,
       distanceKm: distances.get(order.id),
-      preferredTime: order.preferredTime,
+      preferredTime: order.preferredTime, requestedAt: order.requestedAt,
       status: order.status,
       maxOffers: order.maxOffers,
       offersCount: order._count.offers,
@@ -356,6 +359,7 @@ export async function getOrderById(orderId: string, user: AuthenticatedUser, pre
     select: {
       id: true,
       clientId: true,
+      shareLocation: true, landmark: true, scheduledAt: true, workRevision: true, followUps: true, promptAt:true,
       shareContact: true, workStop: true, finishRequestedAt: true, objectedAt: true, continuedAt: true,
       completionMode: true, completedAt: true, review: { select: { id: true } },
       complaints: { where: { status: 'OPEN' }, select: { reporterId: true } },
@@ -368,7 +372,7 @@ export async function getOrderById(orderId: string, user: AuthenticatedUser, pre
       district: true, ...orderArea, address: true,
       locationLat: true,
       locationLng: true,
-      preferredTime: true,
+      preferredTime: true, requestedAt: true,
       status: true,
       maxOffers: true,
       selectedOfferId: true,
@@ -388,7 +392,7 @@ export async function getOrderById(orderId: string, user: AuthenticatedUser, pre
           id: true,
           masterId: true,
           proposedPrice: true,
-          estimatedArrival: true,
+          estimatedArrival: true, scheduledAt: true,
           comment: true,
           status: true,
           createdAt: true,
@@ -400,7 +404,7 @@ export async function getOrderById(orderId: string, user: AuthenticatedUser, pre
           id: true,
           masterId: true,
           proposedPrice: true,
-          estimatedArrival: true,
+          estimatedArrival: true, scheduledAt: true,
           comment: true,
           status: true,
           createdAt: true,
@@ -466,7 +470,7 @@ export async function getOrderById(orderId: string, user: AuthenticatedUser, pre
       if ((preview || order.type === 'DIRECT') && await matchesOpenOrder(prisma, user.id, order.id)) {
         return {
           id: order.id, type: order.type, category: order.category, title: order.title, description: order.description,
-          district: order.district, area: order.area, regionCode: order.regionCode, districtCode: order.districtCode, preferredTime: order.preferredTime, images: order.images,
+          district: order.district, area: order.area, regionCode: order.regionCode, districtCode: order.districtCode, preferredTime: order.preferredTime, requestedAt: order.requestedAt, images: order.images,
           status: order.status, maxOffers: order.maxOffers, offersCount,
           expiresAt: order.expiresAt, createdAt: order.createdAt, offers: [], selectedOffer: null,
         };
@@ -475,14 +479,15 @@ export async function getOrderById(orderId: string, user: AuthenticatedUser, pre
     }
 
     const canSeeContact = canSeeOrderContact(masterProfile, order, myOffer);
-    const { locationLat, locationLng, address, client, directResult, ...orderFields } = order;
+    const { locationLat, locationLng, address, landmark, client, directResult, promptAt, followUps,
+      scheduledAt, workRevision, shareContact, shareLocation, ...orderFields } = order;
 
     return {
       ...orderFields,
-      ...(isSelectedMaster && complaintState),
+      ...(isSelectedMaster && { ...complaintState, promptAt, followUps, scheduledAt, workRevision }),
       ...((order.workStop || order.status === 'CANCELLED') && { images: [] }),
       ...(order.type === 'DIRECT' && { directResult }),
-      ...(canSeeContact ? { locationLat, locationLng, address } : {}),
+      ...(canSeeContact ? { locationLat, locationLng, address, landmark } : {}),
       offersCount,
       client: {
         id: client.id,
@@ -513,6 +518,7 @@ export async function closeOrder(
       select: {
         id: true,
         clientId: true, objectedAt: true, workStop: true,
+        selectedOffer: {select:{master:{select:{userId:true}}}},
         status: true,
         expiresAt: true,
       },
@@ -547,10 +553,11 @@ export async function closeOrder(
       throw AppError.conflict('Buyurtma holati o‘zgargan. Sahifani yangilang.', 'WORK_CHANGED');
     }
     if (targetStatus === 'COMPLETED') {
-      await completeWork(tx, orderId, 'CLIENT', new Date());
+      await completeWork(tx, orderId, new Date());
     } else {
-      await tx.order.update({ where: { id: orderId }, data: { status: 'CANCELLED', shareContact: false } });
-      await cancelFinishNotices(tx, orderId);
+      await tx.order.update({ where: { id: orderId }, data: { status: 'CANCELLED', shareContact: false, shareLocation: false, attention: null, promptAt:null } });
+      await cancelFinishNotices(tx, orderId, 'ORDER_CANCELLED');
+      if (order.selectedOffer) await queueWork(tx,orderId,order.selectedOffer.master.userId,'CANCELLED');
       await queueClosed(tx, [orderId]);
     }
     return tx.order.findUniqueOrThrow({
@@ -589,7 +596,9 @@ export async function directAction(orderId: string, userId: string, input: Direc
         throw AppError.conflict('So‘rov holati o‘zgargan.', 'DIRECT_CHANGED');
       }
     }
-    if (pending) {
+    if (pending && input.action !== 'CANCEL') {
+      const bid = await tx.offer.findUniqueOrThrow({where:{id:pending.id},select:{master:{select:{userId:true}}}});
+      await queueWork(tx, orderId, bid.master.userId, 'DIRECT_REJECTED');
       await tx.offer.update({ where: { id: pending.id }, data: { status: 'REJECTED' } });
     }
     if (input.action === 'CANCEL') {
@@ -616,7 +625,8 @@ interface LockedOrderForMatch {
   expires_at: Date;
 }
 
-export async function confirmMatch(orderId: string, clientId: string, offerId: string, shareContact: boolean) {
+export async function confirmMatch(orderId: string, clientId: string, input: ConfirmMatchInput) {
+  const { offerId, scheduledAt: legacyTime, ...consents } = input;
   return orderTransaction(async (tx) => {
     // Row-level lock prevents concurrent double-matching / race with expiry or closing
     const lockedRows = await tx.$queryRaw<LockedOrderForMatch[]>`
@@ -656,7 +666,7 @@ export async function confirmMatch(orderId: string, clientId: string, offerId: s
       select: {
         id: true,
         masterId: true,
-        master: { select: { userId: true } },
+        master: { select: { userId: true } }, scheduledAt: true,
         status: true,
       },
     });
@@ -699,6 +709,13 @@ export async function confirmMatch(orderId: string, clientId: string, offerId: s
       return null;
     }
 
+    const scheduledAt = targetOffer.scheduledAt ?? future(legacyTime);
+    if (+scheduledAt <= Date.now()) throw AppError.conflict('Taklif vaqti o‘tgan.', 'TIME_PASSED');
+    const others = await tx.offer.findMany({
+      where: {orderId, id: {not: offerId}, status:'PENDING'},
+      select: {master:{select:{userId:true}}},
+    });
+    for (const other of others) await queueWork(tx, orderId, other.master.userId, 'NOT_SELECTED');
     await tx.offer.update({
       where: { id: offerId },
       data: { status: OfferStatus.ACCEPTED },
@@ -718,7 +735,7 @@ export async function confirmMatch(orderId: string, clientId: string, offerId: s
       data: {
         status: OrderStatus.MATCHED,
         selectedOfferId: offerId,
-        shareContact,
+        ...consents, scheduledAt, promptAt: new Date(+scheduledAt + 3*3600000),
       },
       include: {
         category: { select: categorySelect },
@@ -734,7 +751,7 @@ export async function confirmMatch(orderId: string, clientId: string, offerId: s
             id: true,
             masterId: true,
             proposedPrice: true,
-            estimatedArrival: true,
+            estimatedArrival: true, scheduledAt: true,
             comment: true,
             status: true,
             createdAt: true,
@@ -746,6 +763,7 @@ export async function confirmMatch(orderId: string, clientId: string, offerId: s
     });
 
     await queueMatch(tx, orderId, clientId, targetOffer.master.userId);
+    await queueTimers(tx, orderId, targetOffer.master.userId, scheduledAt, 0);
     return {
       ...updatedOrder,
       offersCount: updatedOrder._count.offers,

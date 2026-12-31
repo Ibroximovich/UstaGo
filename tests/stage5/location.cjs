@@ -36,7 +36,7 @@ exports.run=async(ctx,{requests,logger,initData})=>{
   const get=async(actor,url)=>(await req(actor,'GET',url)).d;
   const update=(point={},status=200)=>req(master,'PATCH','/masters/me/availability',{isAvailable:true,...point},status);
   const feed=(q='')=>get(master,'/orders/feed'+q);
-  const bid=(o,status)=>req(master,'POST','/orders/'+o.id+'/offers',{proposedPrice:12000,estimatedArrival:'Bir soat'},status);
+  const bid=(o,status)=>req(master,'POST','/orders/'+o.id+'/offers',{proposedPrice:12000,arrivalMinutes:60,sharePhone:true},status);
   const image=await sharp({create:{width:10,height:10,channels:3,background:'blue'}}).png().toBuffer();
   const serve=includeThird=>req(master,'PATCH','/masters/me/profile',{regionCode:'1726',
     districtCodes:['1726294','1726269',...(includeThird?['1726266']:[])]});
@@ -104,7 +104,7 @@ exports.run=async(ctx,{requests,logger,initData})=>{
   const accepted=(await bid(edge,201)).d.offer;
   privateFields(await get(master,'/orders/'+edge.id));
   privateFields(await get(master,'/offers/my'));
-  await req(client,'PATCH','/orders/'+edge.id+'/confirm-match',{offerId:accepted.id,shareContact:true});
+  await req(client,'PATCH','/orders/'+edge.id+'/confirm-match',{offerId:accepted.id,shareContact:true,shareLocation:true,locationLat:edge.locationLat,locationLng:edge.locationLng});
   const selected=(await get(master,'/orders/'+edge.id)).order;
   assert.equal(selected.client.phone,client.user.phone);
   assert.equal(selected.locationLat,edge.locationLat);

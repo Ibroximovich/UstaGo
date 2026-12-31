@@ -69,6 +69,7 @@ export const getOrderById = asyncHandler(async (req: Request, res: Response): Pr
     throw AppError.unauthorized('Authentication required', 'UNAUTHORIZED');
   }
 
+  res.set('Cache-Control', 'private, no-store');
   const order = await orderService.getOrderById(req.params.id, req.user, req.query.preview === '1');
 
   res.status(200).json({
@@ -110,13 +111,21 @@ export const closeOrder = asyncHandler(async (req: Request, res: Response): Prom
   });
 });
 
+export const shareContact = asyncHandler(async (req, res) => {
+  await workService.shareContact(req.params.id, req.user!.id, req.body);
+  res.json({success:true});
+});
+export const reschedule = asyncHandler(async (req, res) => {
+  await workService.reschedule(req.params.id, req.user!.id, req.body.scheduledAt);
+  res.json({success:true});
+});
+
 export const confirmMatch = asyncHandler(async (req: Request, res: Response): Promise<void> => {
   if (!req.user) {
     throw AppError.unauthorized('Authentication required', 'UNAUTHORIZED');
   }
 
-  const { offerId, shareContact } = req.body as ConfirmMatchInput;
-  const order = await orderService.confirmMatch(req.params.id, req.user.id, offerId, shareContact);
+  const order = await orderService.confirmMatch(req.params.id, req.user.id, req.body as ConfirmMatchInput);
 
   res.status(200).json({
     success: true,

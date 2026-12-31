@@ -185,6 +185,7 @@ export interface OfferSummary {
   masterId?: string;
   proposedPrice: number;
   estimatedArrival: string;
+  scheduledAt?: string | null;
   comment?: string | null;
   status: OfferStatus;
   createdAt: string;
@@ -199,7 +200,7 @@ export interface OrderClientSummary {
 
 export type OrderType = 'BROADCAST' | 'DIRECT';
 export type DirectAction = 'DECLINE' | 'REJECT' | 'BROADCAST' | 'CANCEL';
-export type WorkAction = 'REQUEST' | 'OBJECT' | 'CONTINUE' | 'NO_SHOW' | 'UNABLE' | 'RESTART';
+export type WorkAction = 'WORKING' | 'REQUEST' | 'OBJECT' | 'CONTINUE' | 'NO_SHOW' | 'UNABLE' | 'RESTART';
 export type ComplaintReason = 'NO_SHOW' | 'QUALITY' | 'PRICE' | 'CLIENT_ISSUE' | 'CONDUCT' | 'OTHER';
 export interface ComplaintItem {
   id: string;
@@ -216,6 +217,14 @@ export interface ComplaintItem {
 }
 
 export interface OrderItem {
+  landmark?: string | null;
+  requestedAt?: string | null;
+  scheduledAt?: string | null;
+  workRevision?: number;
+  promptAt?: string | null;
+  followUps?: number;
+  shareLocation?: boolean;
+  shareContact?: boolean;
   area?: { region: { name: string } } | null;
   address?: string | null;
   finishRequestedAt?: string | null;
@@ -261,6 +270,7 @@ export interface MyOfferItem {
   orderId: string;
   proposedPrice: number;
   estimatedArrival: string;
+  scheduledAt?: string | null;
   comment: string | null;
   status: OfferStatus;
   createdAt: string;
@@ -288,6 +298,7 @@ export interface CreateOrderRequest {
   regionCode: string;
   districtCode: string;
   address?: string;
+  requestedAt?: string;
   locationLat?: number;
   locationLng?: number;
   preferredTime: PreferredTime;
@@ -297,7 +308,8 @@ export interface CreateOrderRequest {
 export interface CreateOfferRequest {
   sharePhone: boolean;
   proposedPrice: number;
-  estimatedArrival: string;
+  arrivalMinutes?: number;
+  scheduledAt?: string;
   comment?: string;
 }
 
@@ -357,6 +369,7 @@ export interface AdminMasterItem extends OwnMasterProfile {
 }
 
 export interface AdminOrderItem {
+  attention?: 'WAITING' | 'DELIVERY' | null;
   area?: { region: { name: string } } | null;
   address?: string | null;
   type: OrderType;

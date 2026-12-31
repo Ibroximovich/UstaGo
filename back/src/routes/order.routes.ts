@@ -10,7 +10,7 @@ import { createOfferSchema, offerOrderIdParamsSchema } from '../validators/offer
 import {
   closeOrderSchema, workActionSchema, complaintSchema,
   directActionSchema,
-  confirmMatchSchema,
+  confirmMatchSchema, shareSchema, scheduleSchema,
   createOrderSchema,
   myOrdersQuerySchema,
   orderFeedQuerySchema,
@@ -58,6 +58,10 @@ router.get('/:id/images/:imageId',
   orderController.orderPhoto,
 );
 router.get('/:id', validate({ params: orderIdParamsSchema }), orderController.getOrderById);
+router.patch('/:id/contact', roleGuard(UserRole.CLIENT), requireVerifiedPhone,
+  validate({ params: orderIdParamsSchema, body: shareSchema }), orderController.shareContact);
+router.patch('/:id/schedule', roleGuard(UserRole.CLIENT), requireVerifiedPhone,
+  validate({ params: orderIdParamsSchema, body: scheduleSchema }), orderController.reschedule);
 router.patch('/:id/work', roleGuard(UserRole.CLIENT), requireVerifiedPhone,
   validate({ params: orderIdParamsSchema, body: workActionSchema }), orderController.workAction);
 router.post('/:id/complaints', roleGuard(UserRole.CLIENT),
@@ -71,7 +75,7 @@ router.patch(
   orderController.closeOrder,
 );
 router.patch(
-  '/:id/confirm-match',
+  '/:id/confirm-match', requireVerifiedPhone,
   roleGuard(UserRole.CLIENT),
   validate({ params: orderIdParamsSchema, body: confirmMatchSchema }),
   orderController.confirmMatch,

@@ -1,3 +1,4 @@
+import { localDate, utcTime } from '@/components/ArrivalTime';
 import { AreaPicker } from '@/components/AreaPicker';
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Check, MapPin, Wrench, Zap } from 'lucide-react';
@@ -45,7 +46,9 @@ export function CreateOrderPage() {
   const [address, setAddress] = useState('');
   const [location, setLocation] = useState<LocationFix | null>();
   const [locating, setLocating] = useState(false);
-  const [preferredTime, setPreferredTime] = useState<PreferredTime>('TODAY');
+  const [preferredTime, setPreferredTime] = useState<PreferredTime>('NOW');
+  const [clock,setClock]=useState('');
+  const requestedAt=clock && preferredTime!=='NOW' ? utcTime(localDate(preferredTime)+'T'+clock) : '';
   const [images, setImages] = useState<SelectedImageFile[]>([]);
   const [checking, setChecking] = useState(false);
   const [imageError, setImageError] = useState('');
@@ -154,6 +157,7 @@ export function CreateOrderPage() {
     else if (!problem) errors.title = 'Muammoni tanlang.';
     if (problem?.requiresDescription && !description.trim()) errors.description = 'Muammoni qisqacha yozing.';
     if (!regionCode || !districtCode) errors.district = 'Viloyat va tuman yoki shaharni tanlang.';
+    if (preferredTime!=='NOW' && (!requestedAt || Date.parse(requestedAt)<=Date.now())) errors.clock='Kelajakdagi soatni tanlang.';
     setFieldErrors(errors);
     return Object.keys(errors).length === 0;
   };
@@ -175,7 +179,7 @@ export function CreateOrderPage() {
         regionCode, districtCode,
         ...(address.trim() && { address: address.trim() }),
         ...location,
-        preferredTime,
+        preferredTime, ...(requestedAt && {requestedAt}),
       }, images.map(image => image.file));
       toast.success(direct ? 'Shaxsiy so‘rov yuborildi.' : '✅ E’loningiz muvaffaqiyatli joylashtirildi! Ustalardan takliflarni kuting.');
       navigate(`/orders/${created.id}`, { replace: true });
@@ -294,6 +298,11 @@ export function CreateOrderPage() {
                 </button>
               ))}
             </div>
+            {preferredTime!=='NOW' && <label className="block text-sm font-semibold">Kelish soati · Toshkent vaqti
+              <input type="time" required className="mt-2 block min-h-12 w-full rounded-xl border px-3"
+                value={clock} onChange={e=>setClock(e.target.value)} />
+              <span role="alert" className="text-rose-700">{fieldErrors.clock}</span>
+            </label>}
             <div className="space-y-2">
               <Button fullWidth variant="secondary" loading={locating} leftIcon={<MapPin size={18} />}
                 onClick={() => void locate()}>

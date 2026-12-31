@@ -19,6 +19,19 @@ exports.legacy=sql=>sql(`
     ('${uid(7)}','${uid(3)}','${uid(6)}','Arxiv','Saqlansin','Bandixon','COMPLETED',now(),now()),
     ('${uid(8)}','${uid(2)}','${uid(6)}','Arxiv','Saqlansin','Denov','CANCELLED',now(),now())`);
 
+exports.beforeFlow=sql=>sql(`
+  INSERT INTO orders(id,client_id,category_id,title,description,district,status,expires_at,updated_at,images,finish_requested_at)
+    VALUES('${uid(9)}','${uid(3)}','${uid(6)}','Old','Kecha','Bandixon','MATCHED',now(),now(),ARRAY['${uid(10)}'],now());
+  INSERT INTO order_photos(id,order_id,data) VALUES('${uid(10)}','${uid(9)}',decode('abcd','hex'));
+  INSERT INTO offers(id,order_id,master_id,proposed_price,estimated_arrival,status)
+    VALUES('${uid(11)}','${uid(9)}','${uid(4)}',10000,'50','ACCEPTED');
+  UPDATE orders SET selected_offer_id='${uid(11)}' WHERE id='${uid(9)}';
+  INSERT INTO complaints(id,order_id,reporter_id,reason) VALUES('${uid(12)}','${uid(9)}','${uid(3)}','OTHER');
+  INSERT INTO reviews(id,order_id,client_id,master_id,rating) VALUES('${uid(13)}','${uid(7)}','${uid(3)}','${uid(4)}',5);
+  INSERT INTO moderation_notices(id,order_id,recipient_id,revision,kind,message,attempts,cancelled_at)
+    VALUES('${uid(14)}','${uid(9)}','${uid(3)}',1,'FINISH_REQUEST','',1,now());
+`);
+
 exports.run=async(ctx,{requests,initData,logger})=>{
   ctx.guard();
   const {prisma:db,code,calls,telegramMock}=ctx,req=requests(ctx),{record,finish}=logger();
@@ -29,6 +42,13 @@ exports.run=async(ctx,{requests,initData,logger})=>{
     old.districts[0]===' BANDIXON ' && old.portfolioImages[0]==='old.jpg' && ambiguous.verificationStatus==='PENDING' &&
     ambiguous.regionCode===null && ambiguous.districts[0]==='Denov' && history[0].districtCode===band &&
     history[0].status==='COMPLETED' && history[1].districtCode===null && history[1].district==='Denov');
+  const archived=await db.order.findUniqueOrThrow({where:{id:uid(9)},include:{selectedOffer:true,notices:true,complaints:true,photos:true}});
+  const historicalNotice=archived.notices[0];
+  record('A19',archived.status==='MATCHED' && archived.finishRequestedAt && !archived.shareLocation && !archived.shareContact &&
+    archived.scheduledAt===null && archived.selectedOffer.scheduledAt===null && archived.selectedOffer.estimatedArrival==='50' &&
+    archived.complaints[0].status==='OPEN' && Buffer.from(archived.photos[0].data).toString('hex')==='abcd' &&
+    historicalNotice.attempts===1 && historicalNotice.cancelledAt && historicalNotice.lastError===null &&
+    (await db.review.findUniqueOrThrow({where:{id:uid(13)}})).rating===5,'12 -> 13 preserves historical records');
   const regions=(await req(null,'GET','/regions')).d.regions;
   const rows=regions.flatMap(r=>r.districts);
   record('A02',regions.length===14 && rows.length===296 && new Set(rows.map(d=>d.code)).size===296 &&
@@ -58,7 +78,7 @@ exports.run=async(ctx,{requests,initData,logger})=>{
   await tick();
   assert.equal(calls.length,beforeLink);
   const deferred=await db.moderationNotice.findFirstOrThrow({where:{profileId:uid(5),kind:'ADMIN_APPLICATION'}});
-  assert.equal(deferred.lastError,'CONFIG_OR_CHAT_MISSING');
+  assert.equal(deferred.lastError,'CONFIG_MISSING');
   const linked=(await link({},200)).d;
   await link({},403);
   await contact(adminId+1);
@@ -114,7 +134,7 @@ exports.run=async(ctx,{requests,initData,logger})=>{
   };
   await tick();
   const event=await db.moderationNotice.findFirstOrThrow({where:{profileId:id,kind:'ADMIN_APPLICATION'}});
-  record('A07',event.attempts===1 && !event.sentAt && event.lastError==='DELIVERY_FAILED' && calls.some(m=>!isAdmin(m)&&m.text.includes('24 soatdan 48')) &&
+  record('A07',event.attempts===1 && !event.sentAt && event.lastError==='NETWORK_ERROR' && calls.some(m=>!isAdmin(m)&&m.text.includes('24 soatdan 48')) &&
     (await read(a)).verificationStatus==='PENDING');
   calls.length=0;
   const retry=new Date(+event.nextAttemptAt+500);
@@ -174,7 +194,7 @@ exports.run=async(ctx,{requests,initData,logger})=>{
   const preview=(await req(a,'GET',route+'?preview=1')).d.order;
   record('A15',!preview.address && preview.locationLat==null && !preview.client?.phone &&
     (await req(client,'GET',route)).d.order.address===job.address);
-  const bid={estimatedArrival:'30 daqiqa',proposedPrice:45000};
+  const bid={arrivalMinutes:30,sharePhone:true,proposedPrice:45000};
   await req(b,'POST',route+'/offers',bid,403);
   await req(a,'POST',route+'/offers',bid,201);
   const direct=targetMasterId=>({requestId:randomUUID(),type:'DIRECT',targetMasterId});

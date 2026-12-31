@@ -13,9 +13,10 @@ export const complaintLabels: Record<ComplaintReason,string> = {
 };
 
 const actions = {
-  REQUEST: ['Ishni yakunladim', 'Mijozga tasdiqlash so‘rovi yuboriladi. E’tiroz yoki ochiq shikoyat bo‘lmasa, 48 soatdan keyin ish avtomatik yakunlanadi.'],
-  CONTINUE: ['Ishni davom ettirish', 'Tanlangan usta bilan ish davom etadi. E’tiroz saqlanadi va ishni faqat siz yakunlaysiz.'],
-  OBJECT: ['Ish bajarilmadi', 'E’tirozingiz saqlanadi. Buyurtma sizning tasdig‘ingizsiz yakunlanmaydi.'],
+  WORKING: ['Hali ishlayapman', '3 soatdan keyin yana eslatilsinmi?'],
+  REQUEST: ['Ishni yakunladim', 'Mijozga tasdiqlash so‘rovi yuboriladi. Faqat mijoz tasdiqlasa ish yakunlanadi.'],
+  CONTINUE: ['Ishni davom ettirish', 'Tanlangan usta bilan ish davom etadi. Usta yana yakunlash so‘rovini yubora oladi.'],
+  OBJECT: ['Ish hali tugamadi', 'Bu shikoyat emas. E’tirozingiz saqlanadi. Buyurtma sizning tasdig‘ingizsiz yakunlanmaydi.'],
   NO_SHOW: ['Usta kelmadi', 'Aloqa va lokatsiya yopiladi. Yangi qidiruv faqat siz tasdiqlasangiz boshlanadi.'],
   UNABLE: ['Ishni bajara olmayman', 'Mijozga xabar boradi. Kontaktlar, lokatsiya va rasmlar yopiladi.'],
   RESTART: ['Boshqa usta qidirish', 'Joriy buyurtma bekor qilinadi. Shu ma’lumotlar va rasmlar bilan umumiy qidiruv boshlanadi. Avvalgi usta yangi so‘rovni olmaydi.'],
@@ -30,16 +31,18 @@ type Props = {
 };
 
 export function WorkPanel({order, owner, reload, close}: Props) {
-  const [pending, setPending] = useState<WorkAction | 'REPORT' | null>(null);
+  const [pending, setPending] = useState<WorkAction | 'REPORT' | null>(()=>
+    owner && order.status==='MATCHED' && !order.myOpenComplaint &&
+    new URLSearchParams(window.location.search).get('directAction')==='REPORT' ? 'REPORT' : null);
   const [reason, setReason] = useState<ComplaintReason>('OTHER');
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
-  const continuing = !!order.continuedAt;
+
   const toast = useToast();
   const navigate = useNavigate();
   const matched = order.status === 'MATCHED';
   const running = matched && !order.workStop;
-  const waiting = running && order.finishRequestedAt && !order.objectedAt;
+  const waiting = running && !order.hasOpenComplaint && order.finishRequestedAt && !order.objectedAt;
   const reasons = Object.entries(complaintLabels)
     .filter(([key]) => owner ? key !== 'CLIENT_ISSUE' : !['NO_SHOW','QUALITY'].includes(key))
     .map(([value,label]) => ({value,label}));
@@ -75,24 +78,28 @@ export function WorkPanel({order, owner, reload, close}: Props) {
       </p>}
       {waiting && <div className="space-y-1 rounded-xl bg-primary-50 p-3 text-sm text-primary-800">
         <p className="font-bold">Mijoz tasdig‘i kutilmoqda</p>
-        {!order.hasOpenComplaint && <p>E’tiroz bo‘lmasa, {formatDateTime(new Date(Date.parse(order.finishRequestedAt!) + 48*3600000).toISOString())} da avtomatik yakunlanadi.</p>}
+        <p>Faqat mijoz tasdiqlaganidan keyin ish yakunlanadi.</p>
       </div>}
       {matched && (order.workStop || order.objectedAt) && <p className="rounded-xl bg-amber-50 p-3 text-sm font-semibold text-amber-900">
         {order.workStop === 'NO_SHOW' ? 'Mijoz usta kelmaganini bildirdi.' : order.workStop === 'UNABLE'
-          ? 'Usta ishni bajara olmaydi.' : continuing ? 'Ish davom etmoqda. E’tiroz saqlangan.' : 'Mijoz ish bajarilmaganini bildirdi.'}
-        {' '}Avtomatik yakunlash to‘xtatildi.
+          ? 'Usta ishni bajara olmaydi.' : 'Mijoz ish hali tugamaganini bildirdi.'}
+
       </p>}
-      {order.hasOpenComplaint && <p className="text-sm font-semibold text-amber-800">Shikoyat ko‘rib chiqilmoqda.{matched && ' Avtomatik yakunlash to‘xtatildi.'}</p>}
+      {order.hasOpenComplaint && <p className="text-sm font-semibold text-amber-800">Shikoyat ko‘rib chiqilmoqda.{matched && ' Administrator qarorigacha ishni yakunlash mumkin emas.'}</p>}
+      {running && order.continuedAt && !waiting && <p>Ish davom etmoqda. Yangi yakunlash so‘rovini yuborish mumkin.</p>}
       {owner && order.restartedAs && <Link className="block py-2 font-semibold text-primary-700" to={'/orders/'+order.restartedAs.id}>Yangi buyurtmani ochish</Link>}
       <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
         {owner && running && <>
-          <Button onClick={() => close('COMPLETED')}>Ish bajarildi</Button>
-          {!order.objectedAt && <Button variant="secondary" onClick={() => setPending('OBJECT')}>Ish bajarilmadi</Button>}
-          {order.objectedAt && !continuing && <Button variant="secondary" onClick={() => setPending('CONTINUE')}>Ishni davom ettirish</Button>}
+          <Button disabled={order.hasOpenComplaint} onClick={() => close('COMPLETED')}>Ish bajarildi</Button>
+          {!order.hasOpenComplaint && !order.objectedAt && <Button variant="secondary" onClick={() => setPending('OBJECT')}>Ish hali tugamadi</Button>}
+          {order.objectedAt && !order.hasOpenComplaint && <Button variant="secondary" onClick={() => setPending('CONTINUE')}>Ishni davom ettirish</Button>}
           <Button variant="secondary" onClick={() => setPending('NO_SHOW')}>Usta kelmadi</Button>
         </>}
         {!owner && running && <>
-          {!waiting && !order.objectedAt && <Button onClick={() => setPending('REQUEST')}>Ishni yakunladim</Button>}
+          {!waiting && !order.objectedAt && !order.hasOpenComplaint && <Button onClick={() => setPending('REQUEST')}>Ishni yakunladim</Button>}
+          {!waiting && !order.objectedAt && !order.hasOpenComplaint && order.promptAt &&
+            Date.parse(order.promptAt)<=Date.now() && (order.followUps??0)<2 &&
+            <Button variant="secondary" onClick={()=>setPending('WORKING')}>Hali ishlayapman</Button>}
           <Button variant="secondary" onClick={() => setPending('UNABLE')}>Ishni bajara olmayman</Button>
         </>}
         {owner && matched && <>

@@ -47,6 +47,7 @@ export const adminListOrdersQuerySchema = z.object({
   districtCode: z.string().regex(/^17\d{5}(?:\d{3})?$/).optional(),
   district: z.string().trim().min(1).max(100).optional(),
   unansweredOnly: optionalBooleanQuerySchema,
+  attentionOnly: optionalBooleanQuerySchema,
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(20),
 });

@@ -1,3 +1,4 @@
+import {useVisibleRefresh} from '@/utils/useVisibleRefresh';
 import { useCallback, useEffect, useState } from 'react';
 import {
   ArrowRight,
@@ -61,6 +62,7 @@ export function MyOrdersPage() {
   useEffect(() => {
     void loadOrders();
   }, [loadOrders]);
+  useVisibleRefresh(loadOrders);
 
   return (
     <div className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6 lg:px-8 space-y-6">

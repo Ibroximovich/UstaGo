@@ -41,7 +41,8 @@ module.exports=async function directScreens(){
     frame.src='/?orderId='+id+'&actor=master';
     await wait(()=>button('Rad etish') && button('Taklif yuborish'),'master');
     fill('input[type="number"]','120000');
-    fill('input[placeholder*="30 daqiqa"]','20 daqiqa');
+    fill('input[placeholder*="15, 30"]','20');
+    doc().querySelector('input[name="sharePhone"]').click();
     await click('Taklif yuborish');
     await wait(()=>has('Sizning taklifingiz'),'offer');
     frame.src='/?orderId='+id;

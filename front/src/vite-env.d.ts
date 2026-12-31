@@ -12,6 +12,8 @@ interface ImportMeta {
 interface Window {
   Telegram?: {
     WebApp?: {
+      onEvent?: (name:string,handler:()=>void)=>void;
+      offEvent?: (name:string,handler:()=>void)=>void;
       initData?: string;
       LocationManager?: {
         isInited: boolean;

@@ -6,14 +6,23 @@ import { normalizePhone } from '../utils/phone';
 import { hashPassword } from '../utils/password';
 
 export class TelegramError extends Error {
-  constructor(public status: number, public retryAfter?: number, public uneditable = false) {
+  constructor(public status: number, public retryAfter?: number, public uneditable = false, public code = 'HTTP_' + status) {
     super('Telegram so‘rovi bajarilmadi.');
   }
 }
 
+export function webAppUrl() {
+  try {
+    const url = new URL(env.WEBAPP_URL);
+    if (url.username || url.password || (url.protocol !== 'https:' &&
+        !(env.NODE_ENV === 'test' && url.hostname === '127.0.0.1'))) throw Error();
+    return url;
+  } catch { throw new TelegramError(0, undefined, false, 'INVALID_WEBAPP_URL'); }
+}
+
 export async function sendTelegram(chatId: number | string, reply: { text: string; reply_markup?: unknown },
   messageId?: number | null): Promise<number | undefined> {
-  if (!env.TELEGRAM_BOT_TOKEN) throw Error('Telegram sozlanmagan.');
+  if (!env.TELEGRAM_BOT_TOKEN) throw new TelegramError(0, undefined, false, 'CONFIG_MISSING');
   const method = messageId ? 'editMessageText' : 'sendMessage';
   const sent = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, {
     method: 'POST',
@@ -21,14 +30,20 @@ export async function sendTelegram(chatId: number | string, reply: { text: strin
     body: JSON.stringify({ chat_id: chatId, ...(messageId && { message_id: messageId }),
       link_preview_options: { is_disabled: true }, ...reply }),
     signal: AbortSignal.timeout(10_000),
-  });
-  const body = await sent.json().catch(() => null) as {
+  }).catch(error => { throw new TelegramError(0, undefined, false,
+    ['TimeoutError','AbortError'].includes(error?.name) ? 'TIMEOUT' : 'NETWORK_ERROR'); });
+  const body = await sent.json().catch(error => {
+    if (['TimeoutError','AbortError'].includes(error?.name)) throw new TelegramError(0, undefined, false, 'TIMEOUT');
+    return null;
+  }) as {
     ok?: boolean; description?: string; error_code?: number; parameters?: { retry_after?: number };
     result?: { message_id?: number };
   } | null;
   if (!sent.ok || !body?.ok) {
     const reason = body?.description ?? '';
     const status = body?.error_code ?? sent.status;
+    if (status === 400 && /web app.*url|web_app_url|button_url_invalid/i.test(reason))
+      throw new TelegramError(status, undefined, false, 'INVALID_WEBAPP_URL');
     if (messageId && status === 400 && /message is not modified/i.test(reason)) return messageId;
     throw new TelegramError(status, body?.parameters?.retry_after,
       !!messageId && status === 400 && /message (?:to edit not found|can't be edited|cannot be edited|not found)|message_id_invalid/i.test(reason));

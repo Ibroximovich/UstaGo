@@ -45,8 +45,8 @@ exports.run=async(ctx,{requests,initData,logger})=>{
   const job=async(data=input())=>(await req(client,'POST','/orders',data,201)).d.order;
   const detail=async(who,o,status=200)=>(await req(who,'GET','/orders/'+o.id+'?preview=1',undefined,status)).d?.order;
   const direct=(o,action,who=client,status=200,offerId)=>req(who,'PATCH','/orders/'+o.id+'/direct',{action,offerId},status);
-  const bid=(o,who=master,status=201)=>req(who,'POST','/orders/'+o.id+'/offers',{proposedPrice:130000,estimatedArrival:'15 daqiqa',sharePhone:true},status);
-  const take=(o,f,status=200)=>req(client,'PATCH','/orders/'+o.id+'/confirm-match',{offerId:f.id,shareContact:true},status);
+  const bid=(o,who=master,status=201)=>req(who,'POST','/orders/'+o.id+'/offers',{proposedPrice:130000,arrivalMinutes:15,sharePhone:true},status);
+  const take=(o,f,status=200)=>req(client,'PATCH','/orders/'+o.id+'/confirm-match',{offerId:f.id,shareContact:true,shareLocation:true,locationLat:41.3,locationLng:69.25},status);
   const row=o=>db.order.findUniqueOrThrow({where:{id:o.id},include:{offers:true}});
   const feed=async who=>(await req(who,'GET','/orders/feed')).d.items;
   const data=input(),form=new FormData();

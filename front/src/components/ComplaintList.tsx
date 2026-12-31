@@ -8,7 +8,7 @@ import { ApiError } from '@/services/api';
 import { formatDateTime } from '@/utils/format';
 import type { ComplaintItem, PaginatedResult } from '@/types';
 
-export function ComplaintList() {
+export function ComplaintList({id}:{id?:string}) {
   const [page, setPage] = useState(1);
   const [version, setVersion] = useState(0);
   const [list, setList] = useState<PaginatedResult<ComplaintItem>>();
@@ -22,10 +22,10 @@ export function ComplaintList() {
     let active = true;
     setError(false);
     setList(undefined);
-    getComplaints(page).then(data => { if (active) setList(data); })
+    getComplaints(page,id).then(data => { if (active) setList(data); })
       .catch(() => { if (active) setError(true); });
     return () => { active = false; };
-  }, [page, version]);
+  }, [page, version,id]);
 
   const resolve = async () => {
     if (!item || !note.trim() || busy) return;
@@ -45,6 +45,7 @@ export function ComplaintList() {
   if (!list) return <p role="status">Shikoyatlar yuklanmoqda…</p>;
   return (
     <div className="space-y-4">
+      {id && <Link className="font-bold text-primary-700" to="/admin">Barcha shikoyatlar</Link>}
       {!list.items.length && <Card>Hozircha shikoyat yo‘q.</Card>}
       {list.items.map(c => (
         <Card key={c.id} className="space-y-3 break-words text-sm">

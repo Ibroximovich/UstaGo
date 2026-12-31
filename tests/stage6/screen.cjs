@@ -30,7 +30,7 @@ module.exports=async function noticeScreens(){
     check(win().location.pathname.startsWith('/orders/') && has('Quvur yorilgan'),'order deep link');
     check(!has('+99800066') && !has('41.3'),'private fields');
     fill('150000','150000');
-    fill('30 daqiqa','20 daqiqa');
+    fill('15, 30','20');
     consent('sharePhone');
     await wait(()=>!button('Taklif yuborish').disabled,'ready');
     button('Taklif yuborish').click();
@@ -40,8 +40,19 @@ module.exports=async function noticeScreens(){
     check(!has('+998000660001'),'master phone');
     button('Shu ustani tanlash').click();
     await wait(()=>button('Ha, tanlayman'),'modal');
+    check(button('Ha, tanlayman').disabled,'both consents required');
+    await wait(()=>button('🗺 Xaritadan manzilni tanlash'),'map option');
+    button('🗺 Xaritadan manzilni tanlash').click();
+    await wait(()=>doc().querySelector('[aria-label="Xaritada nuqta tanlash"]'),'picker');
+    const map=doc().querySelector('[aria-label="Xaritada nuqta tanlash"]');
+    const rect=map.getBoundingClientRect();
+    map.dispatchEvent(new (win().MouseEvent)('click',{bubbles:true,clientX:rect.left+rect.width/2+50,clientY:rect.top+rect.height/2}));
     consent('shareContact');
+    await wait(()=>doc().querySelector('input[name="shareContact"]').checked,'phone');
+    check(button('Ha, tanlayman').disabled,'location required');
+    consent('shareLocation');
     await wait(()=>doc().querySelector('input[name="shareContact"]').checked,'consent');
+    await wait(()=>!button('Ha, tanlayman').disabled,'enabled');
     button('Ha, tanlayman').click();
     await wait(()=>has('Usta bilan bog‘lanish') && has('+998000660001'),'selected master');
     frame.src='/__notice/master';

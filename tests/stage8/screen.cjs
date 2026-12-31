@@ -4,7 +4,7 @@ module.exports=async function workScreens(){
   const has=s=>doc()?.body?.innerText.toLowerCase().includes(s.toLowerCase());
   const btn=s=>[...doc().querySelectorAll('button')].find(b=>b.textContent.trim()===s);
   const wait=async(fn,label)=>{
-    for(let i=0;i<280;i++){
+    for(let i=0;i<400;i++){
       if(fn())return;
       await new Promise(done=>setTimeout(done,50));
     }
@@ -34,6 +34,15 @@ module.exports=async function workScreens(){
   };
   try{
     frame.width=360;
+    await open(4,'client');
+    if(has('Mijoz tasdig‘i kutilmoqda'))throw Error('premature');
+    await fetch('/__remote/request',{method:'POST'});
+    win().dispatchEvent(new (win().Event)('focus'));
+    await wait(()=>has('Mijoz tasdig‘i kutilmoqda'),'client activation');
+    await open(4,'master');
+    await wait(()=>has('Mijoz lokatsiyasi'),'contact visible');
+    await fetch('/__remote/cancel',{method:'POST'});
+    await wait(()=>!has('Mijoz lokatsiyasi') && has('bekor qilingan'),'master polling');
     await open(0,'master');await layout();
     await modal('Ishni yakunladim');
     await wait(()=>has('Mijoz tasdig‘i kutilmoqda'),'waiting');
@@ -61,16 +70,16 @@ module.exports=async function workScreens(){
     await wait(()=>has('Usta ishni bajara olmaydi.'),'unable');
     await open(2,'client');await modal('Buyurtmani bekor qilish');
     await wait(()=>!btn('Buyurtmani bekor qilish') && has('bekor qilingan'),'cancelled');
-    await open(3,'client');await modal('Ish bajarilmadi');
+    await open(3,'client');await modal('Ish hali tugamadi');
     await modal('Ishni davom ettirish');
-    await wait(()=>has('Ish davom etmoqda. E’tiroz saqlangan.'),'continue');
+    await wait(()=>has('Ish davom etmoqda. Yangi yakunlash'),'continue');
     frame.src='/admin';
     await click('Shikoyatlar');
     await wait(()=>has('UI shikoyat'),'admin list');await layout();
     await click('Hal qilish');await wait(()=>btn('Hal qilindi deb belgilash'),'resolve modal');
     fill('UI qaror');await click('Hal qilindi deb belgilash');
     await wait(()=>has('UI qaror') && !btn('Hal qilindi deb belgilash'),'resolved');
-    document.querySelector('output').textContent='UI PASS 360 1440 finish, review, report, restart, cancel, object, resolve';
+    document.querySelector('output').textContent='UI PASS 360 1440 activation, polling, finish, review, report, restart, cancel, object, resolve';
   }catch(e){document.querySelector('output').textContent='UI FAIL '+e.message;}
   finally{await fetch('/__screens/finish',{method:'POST'});}
 };

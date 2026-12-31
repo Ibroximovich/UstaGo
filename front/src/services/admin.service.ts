@@ -57,8 +57,8 @@ export async function verifyAdminMaster(
   return response.data;
 }
 
-export async function getComplaints(page: number) {
-  return (await api.get<PaginatedResult<ComplaintItem>>('/admin/complaints?page=' + page)).data;
+export async function getComplaints(page: number,id?:string) {
+  return (await api.get<PaginatedResult<ComplaintItem>>('/admin/complaints?page=' + page + (id?'&id='+encodeURIComponent(id):''))).data;
 }
 
 export async function resolveComplaint(id: string, adminNote: string) {
@@ -71,6 +71,7 @@ export async function getAdminOrders(params: {
   regionCode?: string;
   districtCode?: string;
   unansweredOnly?: boolean;
+  attentionOnly?: boolean;
   page?: number;
   limit?: number;
 } = {}): Promise<PaginatedResult<AdminOrderItem>> {
@@ -79,6 +80,7 @@ export async function getAdminOrders(params: {
   if (params.categoryId) sp.set('categoryId', params.categoryId);
   if (params.regionCode) sp.set('regionCode', params.regionCode);
   if (params.districtCode) sp.set('districtCode', params.districtCode);
+  if (params.attentionOnly) sp.set('attentionOnly','true');
   if (params.unansweredOnly !== undefined) {
     sp.set('unansweredOnly', String(params.unansweredOnly));
   }

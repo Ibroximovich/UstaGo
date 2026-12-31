@@ -7,7 +7,7 @@ export function formatPriceUZS(amount: number): string {
 export function formatDateTime(iso: string): string {
   try {
     return new Intl.DateTimeFormat('uz-UZ', {
-      day: '2-digit',
+      timeZone: 'Asia/Tashkent', day: '2-digit',
       month: 'short',
       year: 'numeric',
       hour: '2-digit',

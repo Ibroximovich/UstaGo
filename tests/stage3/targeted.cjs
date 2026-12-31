@@ -67,8 +67,8 @@ exports.run = async (ctx,{fixtures,requests,initData,race,logger}) => {
   const water=cats[0].id, power=cats[1].id, mid=m[0].user.masterProfile.id;
   const job=async (u=a,categoryId=water)=>(await req(u,'POST','/orders',{title:categoryId===power?'Chiroq o‘rnatish':'Suv oqyapti',
     description:'Tekshiruv uchun yetarli tavsif',regionCode:'1726',districtCode:'1726294',categoryId},201)).d.order;
-  const bid=(o,u=m[0],status=201)=>req(u,'POST','/orders/'+o.id+'/offers',{proposedPrice:10000,estimatedArrival:'Bir soat'},status);
-  const match=(o,f,status=200)=>req(a,'PATCH','/orders/'+o.id+'/confirm-match',{offerId:f.id},status);
+  const bid=(o,u=m[0],status=201)=>req(u,'POST','/orders/'+o.id+'/offers',{proposedPrice:10000,arrivalMinutes:60,sharePhone:true},status);
+  const match=(o,f,status=200)=>req(a,'PATCH','/orders/'+o.id+'/confirm-match',{offerId:f.id,shareContact:true,shareLocation:true,locationLat:41.3,locationLng:69.25},status);
   const close=(o,status,http=200)=>req(a,'PATCH','/orders/'+o.id+'/close',{status},http);
   const age=o=>db.order.update({where:{id:o.id},data:{expiresAt:new Date(Date.now()-1000)}});
   const state=o=>db.order.findUniqueOrThrow({where:{id:o.id},include:{offers:true}});

@@ -1,7 +1,7 @@
 import { ModerationNotice, Prisma } from '@prisma/client';
 import { prisma } from '../config/prisma';
 import { env } from '../config/env';
-import { sendTelegram, TelegramError } from './telegram.service';
+import { sendTelegram, TelegramError, webAppUrl } from './telegram.service';
 import { queueUnanswered, deliverOrderNotice, type Delivery } from './orderNotice.service';
 
 export const reviewWindow = 48 * 60 * 60 * 1000;
@@ -59,8 +59,7 @@ async function reminders(now: Date) {
 function action(kind: string) {
   const [label, target] = kind === 'APPROVED' ? ['🛠 Usta kabinetiga o‘tish', 'dashboard']
     : kind === 'REJECTED' ? ['Profilni tahrirlash', 'profile'] : ['👤 Mijoz rejimiga o‘tish', 'client'];
-  const url = new URL(env.WEBAPP_URL);
-  if (url.protocol !== 'https:' && !(env.NODE_ENV === 'test' && url.hostname === '127.0.0.1')) throw Error();
+  const url = webAppUrl();
   url.searchParams.set('moderation', target);
   return { inline_keyboard: [[{ text: label, web_app: { url: url.href } }]] };
 }
@@ -79,7 +78,7 @@ async function verifiedAdminChat() {
 }
 
 async function deliverModeration(item: ModerationNotice, now: Date): Promise<Delivery | void> {
-  if (!item.profileId) return 'SKIP';
+  if (!item.profileId) return 'STALE_EVENT';
   if (item.kind === 'ADMIN_APPLICATION') {
     const p = await prisma.masterProfile.findUnique({
       where: { id: item.profileId },
@@ -87,10 +86,9 @@ async function deliverModeration(item: ModerationNotice, now: Date): Promise<Del
         districts: true, region: { select: { name: true } }, user: { select: { fullName: true, phone: true } },
         categories: { select: { category: { select: { name: true } } } } },
     });
-    if (!p || p.verificationStatus !== 'PENDING' || p.revision !== item.revision) return 'SKIP';
+    if (!p || p.verificationStatus !== 'PENDING' || p.revision !== item.revision) return 'STALE_EVENT';
     const chat = await verifiedAdminChat();
-    const url = new URL(env.WEBAPP_URL);
-    if (url.protocol !== 'https:' && !(env.NODE_ENV === 'test' && url.hostname === '127.0.0.1')) throw Error();
+    const url = webAppUrl();
     url.searchParams.set('application', item.profileId);
     const text = [
       item.message === 'RESUBMITTED' ? '🔄 QAYTA YUBORILGAN USTA ARIZASI' : '🔔 YANGI USTA ARIZASI', '',
@@ -112,7 +110,7 @@ async function deliverModeration(item: ModerationNotice, now: Date): Promise<Del
   });
   const admin = item.kind === 'OVERDUE';
   if (admin && (profile.revision !== item.revision || profile.verificationStatus !== 'PENDING' ||
-    !profile.submittedAt || +now - +profile.submittedAt < reviewWindow)) return 'SKIP';
+    !profile.submittedAt || +now - +profile.submittedAt < reviewWindow)) return 'STALE_EVENT';
   const chat = admin ? await verifiedAdminChat() : profile.user.telegramId;
   if (!chat || !env.TELEGRAM_BOT_TOKEN) throw Error('CONFIG_OR_CHAT_MISSING');
   await sendTelegram(chat, { text: item.message, ...(!admin && { reply_markup: action(item.kind) }) });
@@ -124,11 +122,16 @@ async function processBatch(orders: boolean, now: Date, admin = false) {
   const due = { sentAt: null, cancelledAt: null, nextAttemptAt: { lte: now } };
   const orderBy: Prisma.ModerationNoticeOrderByWithRelationInput[] = [{ nextAttemptAt: 'asc' }, { id: 'asc' }];
   // Reserve capacity for personal messages even while broadcasting to hundreds of masters.
+  const urgent = ['FINISH_REQUEST','WORK_UNABLE','WORK_DONE','WORK_PROMPT','ADMIN_COMPLAINT','ADMIN_ATTENTION','ARRIVAL'];
+  const priority = orders ? await prisma.moderationNotice.findMany({
+    where:{...due,orderId:{not:null},kind:{in:urgent}},orderBy,take:10,
+  }) : [];
   const batch = await prisma.moderationNotice.findMany({
-    where: { ...due, ...(orders ? { orderId: { not: null }, kind: { not: 'NEW_ORDER' } } : { orderId: null, kind: admin ? 'ADMIN_APPLICATION' : { not: 'ADMIN_APPLICATION' } }) },
+    where: { ...due, ...(orders ? { orderId: { not: null }, kind: { notIn: ['NEW_ORDER',...urgent] } } : { orderId: null, kind: admin ? 'ADMIN_APPLICATION' : { not: 'ADMIN_APPLICATION' } }) },
     orderBy, take: orders ? 10 : 30,
   });
   if (orders) {
+    batch.unshift(...priority);
     batch.push(...await prisma.moderationNotice.findMany({
       where: { ...due, orderId: { not: null }, kind: 'NEW_ORDER' }, orderBy, take: 30 - batch.length,
     }));
@@ -142,17 +145,19 @@ async function processBatch(orders: boolean, now: Date, admin = false) {
     const where = { id: item.id, attempts: item.attempts + 1 };
     let result: Delivery | void;
     try {
-      result = orders ? await deliverOrderNotice(item) : await deliverModeration(item, now);
+      result = orders ? await deliverOrderNotice(item, new Date(Math.max(Date.now(),+now))) : await deliverModeration(item, now);
     } catch (error) {
       const api = error instanceof TelegramError ? error : null;
-      console.warn('[notice]', item.kind, api?.status ?? 'DELIVERY_FAILED');
+      const code = api?.code ?? (error instanceof Error && error.message === 'CONFIG_OR_CHAT_MISSING'
+        ? 'CONFIG_MISSING' : 'DELIVERY_FAILED');
+      console.warn('[notice]', item.id, item.kind, code);
       const replace = api?.uneditable && ['OFFERS','DIRECT_OPTIONS'].includes(item.kind);
-      const permanent = orders && !replace && (api?.status === 403 || api?.status === 400);
+      const permanent = !replace && (api?.status === 403 || api?.status === 400 ||
+        code === 'INVALID_WEBAPP_URL' || item.attempts >= 9);
       const seconds = api?.retryAfter ?? 60 * Math.min(60, 2 ** item.attempts);
       const retry = new Date(Math.max(Date.now(), now.getTime()) + 1000 * Math.max(1, seconds));
-      await prisma.moderationNotice.updateMany({ where, data: {
-        lastError: replace ? 'REPLACE_MESSAGE' : api?.status === 429 ? 'RATE_LIMIT' :
-          error instanceof Error && error.message === 'CONFIG_OR_CHAT_MISSING' ? error.message : 'DELIVERY_FAILED',
+      await prisma.moderationNotice.updateMany({ where: { ...where, revision: item.revision, cancelledAt:null }, data: {
+        lastError: replace ? 'REPLACE_MESSAGE' : code,
         ...(replace && { messageId: null }),
         ...(permanent && { cancelledAt: now }),
         nextAttemptAt: replace ? now : retry,
@@ -166,8 +171,8 @@ async function processBatch(orders: boolean, now: Date, admin = false) {
     const saved = await prisma.moderationNotice.updateMany({
       where: { ...where, revision: item.revision },
       data: {
-        ...ids, nextAttemptAt: now, lastError: result === 'FULL' ? 'FULL' : null,
-        ...(result === 'SKIP' || result === 'FULL' ? { cancelledAt: now } : { sentAt: now }),
+        ...ids, nextAttemptAt: now, lastError: typeof result === 'string' ? result : null,
+        ...(typeof result === 'string' ? { cancelledAt: now } : { sentAt: now }),
       },
     });
     if (!saved.count) {
@@ -208,15 +213,18 @@ export function startModerationWorker() {
       }
     } finally { running = false; }
   };
+  let orderRequested = false;
   const tick = () => {
     void moderate();
-    if (sendingOrders) return;
+    if (!active) return;
+    if (sendingOrders) { orderRequested = true; return; }
+    orderRequested = false;
     sendingOrders = true;
     void processOrderNotices()
       .catch(() => console.error('Buyurtma xabarlarini tekshirib bo‘lmadi.'))
-      .finally(() => { sendingOrders = false; });
+      .finally(() => { sendingOrders = false; if (orderRequested) tick(); });
   };
-  wake = () => { void moderate(); };
+  wake = tick;
   const timer = setInterval(tick, 10_000);
   tick();
   return () => { active = false; clearInterval(timer); wake = undefined; };

@@ -32,7 +32,7 @@ router.get(
   validate({ query: adminListOrdersQuerySchema }),
   adminController.listOrders,
 );
-router.get('/complaints', validate({ query: z.object({ page: z.coerce.number().int().min(1).default(1) }) }),
+router.get('/complaints', validate({ query: z.object({ id:z.string().uuid().optional(), page: z.coerce.number().int().min(1).default(1) }) }),
   adminController.listComplaints);
 router.patch('/complaints/:id/resolve', validate({ params: adminIdParamsSchema,
   body: z.object({ adminNote: z.string().trim().min(1).max(500) }).strict() }), adminController.resolveComplaint);

@@ -177,9 +177,11 @@ export function AccountEntry({ children }: { children: ReactNode }) {
     if (!adminLaunch.current || entry !== 'ready' || !user) return;
     adminLaunch.current = false;
     if (user.role !== 'ADMIN') return;
-    const id = new URLSearchParams(window.location.search).get('application');
-    const target = id && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id) ? '?application=' + id : '';
-    navigate('/admin' + target, { replace: true });
+    const query = new URLSearchParams(window.location.search);
+    const key = query.has('complaint') ? 'complaint' : query.has('orderId') ? 'orderId' : 'application';
+    const id = query.get(key);
+    const target = id && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id) ? '?'+key+'=' + id : '';
+    navigate(key==='orderId' && target ? '/orders/'+id : '/admin' + target, { replace: true });
   }, [entry, user, navigate]);
   const orderLink = useRef(telegramLaunch ? new URLSearchParams(window.location.search).get('orderId') : null);
   useEffect(() => {
@@ -188,7 +190,7 @@ export function AccountEntry({ children }: { children: ReactNode }) {
         !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)) return;
     orderLink.current = null;
     const action = new URLSearchParams(window.location.search).get('directAction');
-    const suffix = action && ['BROADCAST','WAIT','CANCEL'].includes(action) ? '?directAction=' + action : '';
+    const suffix = action && ['BROADCAST','WAIT','CANCEL','REPORT'].includes(action) ? '?directAction=' + action : '';
     navigate('/orders/' + id + suffix, { replace: true });
   }, [entry, user, navigate]);
   const launch = useRef(telegramLaunch ? new URLSearchParams(window.location.search).get('moderation') : null);
